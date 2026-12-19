@@ -1572,4 +1572,115 @@ class BroilerSystemTest extends TestCase
         $jsonResp->assertJsonPath('feed_runway.status', 'critical');
         $jsonResp->assertJsonPath('feed_runway.total_stock_kg', 350);
     }
+
+    public function test_rhpp_report_calculates_real_farmer_profit_loss_and_exports_pdf(): void
+    {
+        $owner = User::factory()->create(['role' => 'owner', 'name' => 'Owner RHPP']);
+        $worker = User::factory()->create(['role' => 'worker', 'name' => 'Hadiannur']);
+
+        $coop = Coop::create([
+            'name' => 'Kandang Hanau RHPP',
+            'address' => 'Jl. Bahaur, Desa Pembuang Hulu I',
+            'manager_name' => 'Hadiannur',
+            'is_headquarters' => true,
+        ]);
+
+        $flock = Flock::create([
+            'coop_id' => $coop->id,
+            'name' => 'Siklus Historis RHPP',
+            'breed' => 'Cobb 500',
+            'start_date' => '2025-06-12',
+            'closed_at' => '2025-07-15 16:00:00',
+            'initial_population' => 2020,
+            'status' => 'closed',
+            'worker_id' => $worker->id,
+        ]);
+
+        // 33 daily records summing to 5,700 kg feed & 80 depletion (76 mortality + 4 culling)
+        $flock->dailyRecords()->create([
+            'record_date' => '2025-07-14',
+            'mortality' => 76,
+            'culling' => 4,
+            'feed_pre_starter_kg' => 750,
+            'feed_starter_kg' => 2250,
+            'feed_finisher_kg' => 2700,
+            'average_weight_gram' => 1940,
+        ]);
+
+        // 4 real harvests summing to 1,940 birds / 3,764.5 kg / Rp 83,396,853.20
+        $harvests = [
+            ['2025-07-12', 500, 921.8, 22353, 'Pembeli Batch 1', 57648750],
+            ['2025-07-13', 200, 365.2, 22353, 'Pembeli Batch 2', 0],
+            ['2025-07-15', 640, 1297.1, 21946, 'Pembeli Batch 3', 0],
+            ['2025-07-15', 600, 1180.4, 22164, 'Pembeli Batch 4', 0],
+        ];
+        foreach ($harvests as [$date, $qty, $weight, $price, $buyer, $feedCost]) {
+            $gross = round($weight * $price, 2);
+            $flock->harvests()->create([
+                'harvest_date' => $date,
+                'total_chickens_sold' => $qty,
+                'total_weight_kg' => $weight,
+                'buyer_name' => $buyer,
+                'chicken_price_per_kg' => $price,
+                'feed_price_per_kg' => 10114,
+                'total_feed_cost' => $feedCost,
+                'gross_revenue' => $gross,
+                'net_profit' => $gross - $feedCost,
+                'revenue' => $gross,
+            ]);
+        }
+
+        // Balanced OVK in/out linked to flock -> weighted avg price = Rp 2,770,174
+        \App\Models\OvkInventory::create([
+            'record_date' => '2025-06-12',
+            'item_name' => 'Paket OVK Historis',
+            'category' => 'obat',
+            'transaction_type' => 'in',
+            'quantity' => 1,
+            'unit' => 'paket',
+            'total_price' => 2770174,
+        ]);
+        \App\Models\OvkInventory::create([
+            'flock_id' => $flock->id,
+            'record_date' => '2025-06-12',
+            'item_name' => 'Paket OVK Historis',
+            'category' => 'obat',
+            'transaction_type' => 'out',
+            'quantity' => 1,
+            'unit' => 'paket',
+            'total_price' => null,
+        ]);
+
+        // Worker must get 403 on RHPP report
+        $this->actingAs($worker)->get(route('reports.rhpp', $flock))->assertForbidden();
+
+        // Owner verifies exact RHPP calculation via service & HTTP preview
+        $adjustments = [
+            'bonus_market' => 2911524.20,
+            'bonus_fcr' => 376450,
+            'bonus_depletion' => 582304.84,
+            'doc_cost' => 12200000,
+            'stamp_duty' => 10000,
+            'guarantee_percent' => 10,
+        ];
+        $rhpp = FlockMetricsService::calculateRhppSummary($flock->fresh(['dailyRecords', 'harvests']), $adjustments);
+        $this->assertEquals(83396853.20, $rhpp['gross_revenue']);
+        $this->assertEquals(87267132.24, $rhpp['total_sales_and_bonus']);
+        $this->assertEquals(2770174.00, $rhpp['ovk_cost']);
+        $this->assertEquals(72628924.00, $rhpp['total_purchases']);
+        $this->assertEquals(14638208.24, $rhpp['profit_before_guarantee']);
+        $this->assertEquals(1463820.82, $rhpp['guarantee_amount']);
+        $this->assertEquals(13174387.42, $rhpp['net_rhpp_received']);
+
+        $preview = $this->actingAs($owner)->get(route('reports.rhpp', array_merge(['flock' => $flock], $adjustments)));
+        $preview->assertOk();
+        $preview->assertSee('87.267.132');
+        $preview->assertSee('72.628.924');
+        $preview->assertSee('13.174.387');
+
+        // Export A4 PDF binary via DomPDF
+        $pdf = $this->actingAs($owner)->get(route('reports.rhpp', array_merge(['flock' => $flock, 'download' => 1], $adjustments)));
+        $pdf->assertOk();
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+    }
 }

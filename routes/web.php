@@ -90,9 +90,10 @@ Route::middleware('auth')->group(function () {
         // Modul Riwayat Finansial Global
         Route::get('/financial-history', [HarvestController::class, 'index'])->name('financial.history');
 
-        // Laporan Akhir Panen, CSV & P&L Kandang (Owner Only)
+        // Laporan Akhir Panen, RHPP, CSV & P&L Kandang (Owner Only)
         Route::get('/flocks/{flock}/export-csv', [ReportController::class, 'exportCsv'])->name('flocks.export-csv');
         Route::get('/flocks/{flock}/export-pdf', [HarvestController::class, 'exportPdf'])->name('flocks.export-pdf');
+        Route::get('/flocks/{flock}/report/rhpp', [ReportController::class, 'rhppPreview'])->name('reports.rhpp');
 
         // Modul Panen Otomatis & Finansial (Owner Only)
         Route::get('/flocks/{flock}/harvests/create', [HarvestController::class, 'create'])->name('harvests.create');

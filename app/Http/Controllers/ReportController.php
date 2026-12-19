@@ -229,4 +229,42 @@ class ReportController extends Controller
 
         return view('reports.analytics-preview', $viewData);
     }
+
+    /**
+     * Preview Farmer Profit & Loss (RHPP) Report as printable HTML or download as PDF.
+     */
+    public function rhppPreview(Request $request, Flock $flock)
+    {
+        Gate::authorize('manage-enterprise');
+        Gate::authorize('view', $flock);
+
+        $flock->load(['coop', 'worker', 'dailyRecords', 'harvests']);
+        $coop = $flock->coop;
+
+        $adjustments = [
+            'bonus_market' => $request->input('bonus_market', 0),
+            'bonus_fcr' => $request->input('bonus_fcr', 0),
+            'bonus_depletion' => $request->input('bonus_depletion', 0),
+            'doc_cost' => $request->input('doc_cost'),
+            'feed_cost' => $request->input('feed_cost'),
+            'ovk_cost' => $request->input('ovk_cost'),
+            'stamp_duty' => $request->input('stamp_duty', 10000),
+            'feed_upload_fee' => $request->input('feed_upload_fee', 0),
+            'penalty' => $request->input('penalty', 0),
+            'guarantee_percent' => $request->input('guarantee_percent', 10),
+        ];
+
+        $rhpp = FlockMetricsService::calculateRhppSummary($flock, $adjustments);
+        $queryParams = array_filter($adjustments, fn ($v) => $v !== null && $v !== '');
+        $viewData = compact('flock', 'coop', 'rhpp', 'queryParams');
+
+        if ($request->boolean('download')) {
+            $filename = 'laporan_rhpp_' . Str::slug($flock->name) . '_' . date('Y-m-d') . '.pdf';
+            return \Barryvdh\DomPDF\Facade\Pdf::loadView('reports.rhpp-preview', $viewData + ['isPdf' => true])
+                ->setPaper('a4', 'portrait')
+                ->download($filename);
+        }
+
+        return view('reports.rhpp-preview', $viewData);
+    }
 }

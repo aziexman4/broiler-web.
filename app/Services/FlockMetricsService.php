@@ -194,6 +194,138 @@ class FlockMetricsService
     }
 
     /**
+     * Compute weighted-average OVK cost allocated to a specific flock from linked 'out' records.
+     */
+    public static function calculateOvkCostForFlock(Flock $flock): array
+    {
+        $purchasePrices = \App\Models\OvkInventory::selectRaw("
+                LOWER(TRIM(item_name)) as item_key,
+                LOWER(TRIM(unit)) as unit_key,
+                SUM(CASE WHEN total_price IS NOT NULL THEN total_price ELSE 0 END) as sum_price,
+                SUM(CASE WHEN total_price IS NOT NULL THEN quantity ELSE 0 END) as sum_qty
+            ")
+            ->where('transaction_type', 'in')
+            ->groupByRaw('LOWER(TRIM(item_name)), LOWER(TRIM(unit))')
+            ->get()
+            ->mapWithKeys(function ($row) {
+                $avg = (float) $row->sum_qty > 0 ? ((float) $row->sum_price / (float) $row->sum_qty) : 0.0;
+                return ["{$row->item_key}|{$row->unit_key}" => $avg];
+            });
+
+        $usages = \App\Models\OvkInventory::where('flock_id', $flock->id)
+            ->where('transaction_type', 'out')
+            ->orderBy('record_date', 'asc')
+            ->get();
+
+        $items = [];
+        $totalOvkCost = 0.0;
+
+        foreach ($usages as $usage) {
+            $key = strtolower(trim($usage->item_name)) . '|' . strtolower(trim($usage->unit));
+            $unitPrice = (float) ($purchasePrices[$key] ?? 0.0);
+            $qty = (float) $usage->quantity;
+            $lineTotal = round($qty * $unitPrice, 2);
+            $totalOvkCost += $lineTotal;
+
+            $items[] = [
+                'record_date' => $usage->record_date,
+                'item_name' => $usage->item_name,
+                'category' => $usage->category,
+                'quantity' => $qty,
+                'unit' => $usage->unit,
+                'unit_price' => $unitPrice,
+                'line_total' => $lineTotal,
+            ];
+        }
+
+        return [
+            'items' => $items,
+            'total_ovk_cost' => round($totalOvkCost, 2),
+        ];
+    }
+
+    /**
+     * Build a complete Farmer Profit & Loss (RHPP) settlement summary for a flock cycle.
+     */
+    public static function calculateRhppSummary(Flock $flock, array $adjustments = []): array
+    {
+        $flock->loadMissing(['coop', 'worker', 'dailyRecords', 'harvests']);
+        $metrics = self::calculateForFlock($flock, $flock->dailyRecords, $flock->harvests);
+        $ovkData = self::calculateOvkCostForFlock($flock);
+
+        $docPrice = (float) (SystemSetting::where('key', 'doc_price')->value('value') ?? 8000);
+        $feedPrice = (float) (SystemSetting::where('key', 'feed_price')->value('value') ?? 9000);
+
+        $grossRevenue = (float) $metrics['total_revenue'];
+        $harvestFeedCost = (float) $flock->harvests->sum('total_feed_cost');
+        $defaultFeedCost = $harvestFeedCost > 0
+            ? round($harvestFeedCost, 2)
+            : round((float) $metrics['total_feed_kg'] * $feedPrice, 2);
+        $defaultDocCost = round((int) $flock->initial_population * $docPrice, 2);
+
+        $bonusMarket = round((float) ($adjustments['bonus_market'] ?? 0), 2);
+        $bonusFcr = round((float) ($adjustments['bonus_fcr'] ?? 0), 2);
+        $bonusDepletion = round((float) ($adjustments['bonus_depletion'] ?? 0), 2);
+
+        $docCost = array_key_exists('doc_cost', $adjustments) && $adjustments['doc_cost'] !== null && $adjustments['doc_cost'] !== ''
+            ? round((float) $adjustments['doc_cost'], 2)
+            : $defaultDocCost;
+        $feedCost = array_key_exists('feed_cost', $adjustments) && $adjustments['feed_cost'] !== null && $adjustments['feed_cost'] !== ''
+            ? round((float) $adjustments['feed_cost'], 2)
+            : $defaultFeedCost;
+        $ovkCost = array_key_exists('ovk_cost', $adjustments) && $adjustments['ovk_cost'] !== null && $adjustments['ovk_cost'] !== ''
+            ? round((float) $adjustments['ovk_cost'], 2)
+            : $ovkData['total_ovk_cost'];
+        $stampDuty = round((float) ($adjustments['stamp_duty'] ?? 10000), 2);
+        $feedUploadFee = round((float) ($adjustments['feed_upload_fee'] ?? 0), 2);
+        $penalty = round((float) ($adjustments['penalty'] ?? 0), 2);
+
+        $totalSalesAndBonus = round($grossRevenue + $bonusMarket + $bonusFcr + $bonusDepletion, 2);
+        $totalPurchases = round($docCost + $feedCost + $ovkCost + $stampDuty + $feedUploadFee + $penalty, 2);
+        $profitBeforeGuarantee = round($totalSalesAndBonus - $totalPurchases, 2);
+
+        $guaranteePercent = round((float) ($adjustments['guarantee_percent'] ?? 10.0), 2);
+        $guaranteeAmount = $profitBeforeGuarantee > 0
+            ? round($profitBeforeGuarantee * ($guaranteePercent / 100), 2)
+            : 0.0;
+        $netRhppReceived = round($profitBeforeGuarantee - $guaranteeAmount, 2);
+
+        $depletionTotal = $metrics['total_mortality'] + $metrics['total_culling'];
+        $depletionPct = $flock->initial_population > 0
+            ? round(($depletionTotal / $flock->initial_population) * 100, 2)
+            : 0.0;
+        $totalFeedSak = round($metrics['total_feed_kg'] / 50, 2);
+        $adgGram = $metrics['harvest_age'] > 0
+            ? round((($metrics['avg_weight_kg'] * 1000) - 45) / $metrics['harvest_age'], 2)
+            : 0.0;
+
+        return [
+            'metrics' => $metrics,
+            'ovk_items' => $ovkData['items'],
+            'gross_revenue' => $grossRevenue,
+            'bonus_market' => $bonusMarket,
+            'bonus_fcr' => $bonusFcr,
+            'bonus_depletion' => $bonusDepletion,
+            'total_sales_and_bonus' => $totalSalesAndBonus,
+            'doc_cost' => $docCost,
+            'feed_cost' => $feedCost,
+            'ovk_cost' => $ovkCost,
+            'stamp_duty' => $stampDuty,
+            'feed_upload_fee' => $feedUploadFee,
+            'penalty' => $penalty,
+            'total_purchases' => $totalPurchases,
+            'profit_before_guarantee' => $profitBeforeGuarantee,
+            'guarantee_percent' => $guaranteePercent,
+            'guarantee_amount' => $guaranteeAmount,
+            'net_rhpp_received' => $netRhppReceived,
+            'depletion_total' => $depletionTotal,
+            'depletion_pct' => $depletionPct,
+            'total_feed_sak' => $totalFeedSak,
+            'adg_gram' => $adgGram,
+        ];
+    }
+
+    /**
      * Build shared closed-flock benchmarking data, farm averages, and per-coop leaderboard.
      */
     public static function buildBenchmarkReport(?int $coopId = null): array

@@ -149,20 +149,35 @@ class FarmDataSeeder extends Seeder
 
             $flockDefinitions = [
                 // Unit A: Kandang Hanau (NYATA — Hadiannur — Tier IP >= 400 -> Bonus 20%)
+                // Siklus Historis terverifikasi dari arsip dokumen peternak (12 Jun - 15 Jul 2025)
                 [
                     'coop' => $coopHanau,
-                    'name' => 'Kandang Hanau - Siklus 1',
+                    'name' => 'Kandang Hanau - Siklus Historis (12 Jun – 15 Jul 2025)',
                     'breed' => 'Cobb 500',
-                    'initial_population' => 4500,
+                    'initial_population' => 2020,
                     'status' => 'closed',
-                    'start_date' => '2026-06-15',
-                    'harvest_age' => 34,
-                    'days_recorded' => 34,
+                    'start_date' => '2025-06-12',
+                    'harvest_age' => 33,
+                    'days_recorded' => 33,
+                    'target_weight_kg' => 1.94,
+                    'exact_total_feed_kg' => 5700.0,
+                    'exact_mortality' => 76,
+                    'exact_culling' => 4,
+                    'exact_doc_cost' => 12200000,
+                    'exact_feed_cost' => 57648750,
+                    'exact_ovk_cost' => 2770174,
+                    'skip_payroll' => true,
                     'worker' => $hadiannur,
-                    'price_per_kg' => 22600,
-                    'feed_price_per_kg' => 8800,
-                    'buyer' => 'CV Unggas Jaya',
-                    'tier' => 'high',
+                    'price_per_kg' => 22154,
+                    'feed_price_per_kg' => 10114,
+                    'buyer' => 'Pembeli Batch 1–4',
+                    'tier' => 'mid',
+                    'custom_harvests' => [
+                        ['date' => '2025-07-12', 'chickens' => 500, 'weight_kg' => 921.8, 'price_per_kg' => 22353, 'buyer' => 'Pembeli Batch 1'],
+                        ['date' => '2025-07-13', 'chickens' => 200, 'weight_kg' => 365.2, 'price_per_kg' => 22353, 'buyer' => 'Pembeli Batch 2'],
+                        ['date' => '2025-07-15', 'chickens' => 640, 'weight_kg' => 1297.1, 'price_per_kg' => 21946, 'buyer' => 'Pembeli Batch 3'],
+                        ['date' => '2025-07-15', 'chickens' => 600, 'weight_kg' => 1180.4, 'price_per_kg' => 22164, 'buyer' => 'Pembeli Batch 4'],
+                    ],
                 ],
                 [
                     'coop' => $coopHanau,
@@ -361,11 +376,12 @@ class FarmDataSeeder extends Seeder
                 ]);
 
                 // DOC Chick-In Cost recorded in CashFlow
+                $flockDocCost = (int) ($def['exact_doc_cost'] ?? ($def['initial_population'] * $docPrice));
                 CashFlow::create([
                     'transaction_date' => $startDate->toDateString(),
                     'description' => "Pengadaan DOC ({$def['breed']}, " . number_format($def['initial_population']) . " ekor) — {$flock->name}",
                     'type' => 'out',
-                    'amount' => (int) ($def['initial_population'] * $docPrice),
+                    'amount' => $flockDocCost,
                 ]);
 
                 if ($owner) {
@@ -399,21 +415,56 @@ class FarmDataSeeder extends Seeder
                 $accumulatedMortality = 0;
                 $accumulatedCulling = 0;
 
+                // Optional exact target mode (e.g. verified historical farm cycle)
+                $exactTotalFeed = isset($def['exact_total_feed_kg']) ? (float) $def['exact_total_feed_kg'] : null;
+                $exactMortalityTarget = isset($def['exact_mortality']) ? (int) $def['exact_mortality'] : null;
+                $exactCullingTarget = isset($def['exact_culling']) ? (int) $def['exact_culling'] : null;
+                $rawFeedWeights = [];
+                $rawFeedSum = 0.0;
+                if ($exactTotalFeed !== null) {
+                    for ($d = 1; $d <= $def['days_recorded']; $d++) {
+                        $w = $baseGramPerBird + ($d * $slopeGramPerBird);
+                        $rawFeedWeights[$d] = $w;
+                        $rawFeedSum += $w;
+                    }
+                }
+
                 for ($day = 1; $day <= $def['days_recorded']; $day++) {
                     $recordDate = $startDate->copy()->addDays($day - 1)->toDateString();
 
-                    // Slight deterministic daily wave within +/- 4 kg
-                    $wave = (($idx + $day) % 5) - 2;
-                    $feedGramPerBird = $baseGramPerBird + ($day * $slopeGramPerBird);
-                    $dailyFeed = round((($def['initial_population'] * $feedGramPerBird) / 1000) + ($wave * 1.5), 1);
-
-                    // EWS spike (> 0.5% of initial population) on specified brooding/weather day
-                    if (isset($def['ews_spike_day']) && $day === $def['ews_spike_day']) {
-                        $dailyMortality = (int) ceil($def['initial_population'] * 0.0058); // ~0.58%
+                    if ($exactTotalFeed !== null) {
+                        if ($day === $def['days_recorded']) {
+                            $dailyFeed = round($exactTotalFeed - $accumulatedFeed, 2);
+                        } else {
+                            $dailyFeed = round(($rawFeedWeights[$day] / $rawFeedSum) * $exactTotalFeed, 1);
+                        }
                     } else {
-                        $dailyMortality = (($day + $idx) % $mortModulo === 0) ? 2 : 1;
+                        // Slight deterministic daily wave within +/- 4 kg
+                        $wave = (($idx + $day) % 5) - 2;
+                        $feedGramPerBird = $baseGramPerBird + ($day * $slopeGramPerBird);
+                        $dailyFeed = round((($def['initial_population'] * $feedGramPerBird) / 1000) + ($wave * 1.5), 1);
                     }
-                    $dailyCulling = ($day % 7 === 0) ? 1 : 0;
+
+                    if ($exactMortalityTarget !== null && $exactCullingTarget !== null) {
+                        if ($day === $def['days_recorded']) {
+                            $dailyMortality = max(0, $exactMortalityTarget - $accumulatedMortality);
+                            $dailyCulling = max(0, $exactCullingTarget - $accumulatedCulling);
+                        } else {
+                            $dailyMortality = ($day % 4 === 0) ? 3 : 2;
+                            if ($accumulatedMortality + $dailyMortality > $exactMortalityTarget) {
+                                $dailyMortality = max(0, $exactMortalityTarget - $accumulatedMortality);
+                            }
+                            $dailyCulling = ($day % 8 === 0 && $accumulatedCulling < $exactCullingTarget) ? 1 : 0;
+                        }
+                    } else {
+                        // EWS spike (> 0.5% of initial population) on specified brooding/weather day
+                        if (isset($def['ews_spike_day']) && $day === $def['ews_spike_day']) {
+                            $dailyMortality = (int) ceil($def['initial_population'] * 0.0058); // ~0.58%
+                        } else {
+                            $dailyMortality = (($day + $idx) % $mortModulo === 0) ? 2 : 1;
+                        }
+                        $dailyCulling = ($day % 7 === 0) ? 1 : 0;
+                    }
 
                     // Broiler sigmoid-like growth trajectory (42g DOC to target harvest weight by target cycle length)
                     $progress = $day / $cycleLengthDays;
@@ -592,49 +643,134 @@ class FarmDataSeeder extends Seeder
 
                 // Closed Flock Harvest + Payroll + CashFlow Sync (matches HarvestController & PayrollController)
                 if ($def['status'] === 'closed') {
-                    $chickensSold = max(0, $def['initial_population'] - $accumulatedMortality - $accumulatedCulling);
-                    $totalWeightKg = round($chickensSold * $targetHarvestWeightKg, 2);
+                    $totalDocCost = (int) ($def['exact_doc_cost'] ?? ($def['initial_population'] * $docPrice));
+                    $totalFeedCost = isset($def['exact_feed_cost'])
+                        ? (float) $def['exact_feed_cost']
+                        : round($accumulatedFeed * $def['feed_price_per_kg'], 2);
 
-                    $grossRevenue = round($totalWeightKg * $def['price_per_kg'], 2);
-                    $totalFeedCost = round($accumulatedFeed * $def['feed_price_per_kg'], 2);
-                    $totalDocCost = $def['initial_population'] * $docPrice;
-                    $netProfit = round($grossRevenue - $totalFeedCost - $totalDocCost, 2);
+                    if (!empty($def['custom_harvests'])) {
+                        $totalChickensSold = 0;
+                        $totalWeightKg = 0.0;
+                        $combinedGross = 0.0;
 
-                    $harvestDate = $closedAt->toDateString();
+                        foreach ($def['custom_harvests'] as $hIdx => $ch) {
+                            $hGross = round($ch['weight_kg'] * $ch['price_per_kg'], 2);
+                            $isFirst = $hIdx === 0;
+                            $hFeedCost = $isFirst ? $totalFeedCost : 0.0;
+                            $hDocCost = $isFirst ? $totalDocCost : 0.0;
+                            $hNet = round($hGross - $hFeedCost - $hDocCost, 2);
 
-                    $flock->harvests()->create([
-                        'harvest_date' => $harvestDate,
-                        'total_chickens_sold' => $chickensSold,
-                        'total_weight_kg' => $totalWeightKg,
-                        'buyer_name' => $def['buyer'],
-                        'chicken_price_per_kg' => $def['price_per_kg'],
-                        'feed_price_per_kg' => $def['feed_price_per_kg'],
-                        'total_feed_cost' => $totalFeedCost,
-                        'gross_revenue' => $grossRevenue,
-                        'net_profit' => $netProfit,
-                        'revenue' => $grossRevenue,
-                    ]);
+                            $flock->harvests()->create([
+                                'harvest_date' => $ch['date'],
+                                'total_chickens_sold' => $ch['chickens'],
+                                'total_weight_kg' => $ch['weight_kg'],
+                                'buyer_name' => $ch['buyer'],
+                                'chicken_price_per_kg' => $ch['price_per_kg'],
+                                'feed_price_per_kg' => $def['feed_price_per_kg'],
+                                'total_feed_cost' => $hFeedCost,
+                                'gross_revenue' => $hGross,
+                                'net_profit' => $hNet,
+                                'revenue' => $hGross,
+                            ]);
 
-                    CashFlow::create([
-                        'transaction_date' => $harvestDate,
-                        'description' => "Pendapatan Panen {$flock->name} ({$def['buyer']})",
-                        'type' => 'in',
-                        'amount' => (int) round($grossRevenue),
-                    ]);
+                            CashFlow::create([
+                                'transaction_date' => $ch['date'],
+                                'description' => "Pendapatan Panen {$flock->name} ({$ch['buyer']})",
+                                'type' => 'in',
+                                'amount' => (int) round($hGross),
+                            ]);
 
-                    if ($owner) {
-                        $harvestLogAt = $closedAt->copy()->setTime(16, 15);
-                        ActivityLog::create([
-                            'user_id' => $owner->id,
-                            'action' => 'Panen Selesai',
-                            'model_type' => 'App\Models\Harvest',
-                            'description' => "Panen tutup buku {$flock->name}: " . number_format($chickensSold) . ' ekor (' . number_format($totalWeightKg, 2) . " kg) ke {$def['buyer']}",
-                            'created_at' => $harvestLogAt,
-                            'updated_at' => $harvestLogAt,
+                            $totalChickensSold += $ch['chickens'];
+                            $totalWeightKg += $ch['weight_kg'];
+                            $combinedGross += $hGross;
+                        }
+
+                        if (!empty($def['exact_ovk_cost'])) {
+                            $ovkCost = (int) $def['exact_ovk_cost'];
+                            OvkInventory::create([
+                                'flock_id' => null,
+                                'record_date' => $startDate->toDateString(),
+                                'item_name' => 'Paket OVK & Vaksin Siklus Historis',
+                                'category' => 'obat',
+                                'transaction_type' => 'in',
+                                'quantity' => 1,
+                                'unit' => 'paket',
+                                'total_price' => $ovkCost,
+                                'description' => 'Pengadaan 13 item OVK/Vaksin/Kimia siklus historis 12 Jun – 15 Jul 2025',
+                            ]);
+                            OvkInventory::create([
+                                'flock_id' => $flock->id,
+                                'record_date' => $startDate->toDateString(),
+                                'item_name' => 'Paket OVK & Vaksin Siklus Historis',
+                                'category' => 'obat',
+                                'transaction_type' => 'out',
+                                'quantity' => 1,
+                                'unit' => 'paket',
+                                'total_price' => null,
+                                'description' => 'Pemakaian OVK siklus historis 12 Jun – 15 Jul 2025',
+                            ]);
+                            CashFlow::create([
+                                'transaction_date' => $startDate->toDateString(),
+                                'description' => "Belanja OVK Siklus Historis — {$flock->name}",
+                                'type' => 'out',
+                                'amount' => $ovkCost,
+                            ]);
+                        }
+
+                        if ($owner) {
+                            $harvestLogAt = $closedAt->copy()->setTime(16, 15);
+                            ActivityLog::create([
+                                'user_id' => $owner->id,
+                                'action' => 'Panen Selesai',
+                                'model_type' => 'App\Models\Harvest',
+                                'description' => "Panen tutup buku {$flock->name}: " . number_format($totalChickensSold) . ' ekor (' . number_format($totalWeightKg, 1) . ' kg) — 4 batch bertahap',
+                                'created_at' => $harvestLogAt,
+                                'updated_at' => $harvestLogAt,
+                            ]);
+                        }
+                    } else {
+                        $chickensSold = max(0, $def['initial_population'] - $accumulatedMortality - $accumulatedCulling);
+                        $totalWeightKg = round($chickensSold * $targetHarvestWeightKg, 2);
+
+                        $grossRevenue = round($totalWeightKg * $def['price_per_kg'], 2);
+                        $netProfit = round($grossRevenue - $totalFeedCost - $totalDocCost, 2);
+
+                        $harvestDate = $closedAt->toDateString();
+
+                        $flock->harvests()->create([
+                            'harvest_date' => $harvestDate,
+                            'total_chickens_sold' => $chickensSold,
+                            'total_weight_kg' => $totalWeightKg,
+                            'buyer_name' => $def['buyer'],
+                            'chicken_price_per_kg' => $def['price_per_kg'],
+                            'feed_price_per_kg' => $def['feed_price_per_kg'],
+                            'total_feed_cost' => $totalFeedCost,
+                            'gross_revenue' => $grossRevenue,
+                            'net_profit' => $netProfit,
+                            'revenue' => $grossRevenue,
                         ]);
+
+                        CashFlow::create([
+                            'transaction_date' => $harvestDate,
+                            'description' => "Pendapatan Panen {$flock->name} ({$def['buyer']})",
+                            'type' => 'in',
+                            'amount' => (int) round($grossRevenue),
+                        ]);
+
+                        if ($owner) {
+                            $harvestLogAt = $closedAt->copy()->setTime(16, 15);
+                            ActivityLog::create([
+                                'user_id' => $owner->id,
+                                'action' => 'Panen Selesai',
+                                'model_type' => 'App\Models\Harvest',
+                                'description' => "Panen tutup buku {$flock->name}: " . number_format($chickensSold) . ' ekor (' . number_format($totalWeightKg, 2) . " kg) ke {$def['buyer']}",
+                                'created_at' => $harvestLogAt,
+                                'updated_at' => $harvestLogAt,
+                            ]);
+                        }
                     }
 
-                    if ($def['worker']) {
+                    if ($def['worker'] && empty($def['skip_payroll'])) {
                         $worker = $def['worker'];
                         $baseSalary = (int) $worker->base_salary;
 

@@ -126,17 +126,15 @@
         @yield('extra-styles')
 
         @if(!empty($isPdf))
-            <style>
-                body { font-family: DejaVu Sans, Helvetica, Arial, sans-serif; background: #fff; padding: 0; margin: 0; font-size: 10.5px; }
-                .paper { max-width: none; width: 100%; margin: 0; padding: 8px 10px; box-shadow: none; border-radius: 0; min-height: auto; }
-                .letterhead { display: table; width: 100%; margin-bottom: 8px; }
-                .letterhead > div { display: table-cell; vertical-align: top; }
-                .letterhead-address { text-align: right; }
-                .kpi-grid { display: table; width: 100%; table-layout: fixed; margin-bottom: 12px; }
-                .kpi-card { display: table-cell; vertical-align: top; }
-                .signature-block { display: table; width: 100%; margin-top: 30px; }
-                .signature-box { display: table-cell; width: 50%; text-align: center; vertical-align: top; }
-            </style>
+            body { font-family: DejaVu Sans, Helvetica, Arial, sans-serif; background: #fff; padding: 0; margin: 0; font-size: 9.5px; }
+            .paper { max-width: none; width: auto; margin: 0; padding: 0; box-shadow: none; border-radius: 0; min-height: auto; }
+            .letterhead { display: table; width: 100%; margin-bottom: 6px; }
+            .letterhead > div { display: table-cell; vertical-align: top; }
+            .letterhead-address { text-align: right; }
+            .kpi-grid { display: table; width: 100%; table-layout: fixed; margin-bottom: 10px; }
+            .kpi-card { display: table-cell; vertical-align: top; }
+            .signature-block { display: table; width: 100%; margin-top: 22px; }
+            .signature-box { display: table-cell; width: 50%; text-align: center; vertical-align: top; }
         @endif
     </style>
 </head>

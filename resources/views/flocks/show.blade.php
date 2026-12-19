@@ -39,6 +39,9 @@
                          x-transition:leave-end="opacity-0 scale-95"
                          class="absolute right-0 mt-2 w-64 bg-white dark:bg-slate-900 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 py-2" style="display:none">
                         <div class="px-3 py-1.5 text-[10px] font-bold uppercase text-slate-400 tracking-wider">Laporan Tersedia</div>
+                        <a href="{{ route('reports.rhpp', $flock) }}" target="_blank" class="flex items-center gap-2 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300 font-semibold hover:bg-emerald-50 dark:hover:bg-slate-800 transition-colors">
+                            <span>📑</span> Laporan Laba Rugi (RHPP)
+                        </a>
                         <a href="{{ route('flocks.export-pdf', $flock) }}" target="_blank" class="flex items-center gap-2 px-3 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
                             <span>🏆</span> Laporan Akhir Panen (P&L)
                         </a>
