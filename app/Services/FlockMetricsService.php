@@ -79,6 +79,89 @@ class FlockMetricsService
     }
 
     /**
+     * Estimate how many days the remaining coop feed stock will last based on recent daily intake.
+     */
+    public static function calculateFeedRunway(Flock $flock, ?Collection $dailyRecords = null): array
+    {
+        $totalStockKg = round(
+            (float) ($flock->stock_pre_starter_kg ?? 0)
+            + (float) ($flock->stock_starter_kg ?? 0)
+            + (float) ($flock->stock_finisher_kg ?? 0),
+            2
+        );
+        $totalStockSak = round($totalStockKg / 50, 1);
+
+        if ($flock->status !== 'active') {
+            return [
+                'status' => 'closed',
+                'total_stock_kg' => $totalStockKg,
+                'total_stock_sak' => $totalStockSak,
+                'avg_daily_feed_kg' => 0.0,
+                'days_remaining' => null,
+                'label' => 'Siklus Ditutup',
+            ];
+        }
+
+        if ($dailyRecords === null) {
+            $flock->loadMissing('dailyRecords');
+            $dailyRecords = $flock->dailyRecords;
+        }
+
+        $recent = $dailyRecords
+            ->sortByDesc('record_date')
+            ->take(3)
+            ->map(fn ($r) => (float) $r->feed_pre_starter_kg + (float) $r->feed_starter_kg + (float) $r->feed_finisher_kg)
+            ->filter(fn ($v) => $v > 0);
+
+        $avgDailyFeedKg = $recent->isNotEmpty() ? round($recent->avg(), 2) : 0.0;
+
+        if ($totalStockKg <= 0) {
+            return [
+                'status' => 'empty',
+                'total_stock_kg' => 0.0,
+                'total_stock_sak' => 0.0,
+                'avg_daily_feed_kg' => $avgDailyFeedKg,
+                'days_remaining' => 0.0,
+                'label' => 'Stok Habis (0 hari)',
+            ];
+        }
+
+        if ($avgDailyFeedKg <= 0) {
+            return [
+                'status' => 'no_data',
+                'total_stock_kg' => $totalStockKg,
+                'total_stock_sak' => $totalStockSak,
+                'avg_daily_feed_kg' => 0.0,
+                'days_remaining' => null,
+                'label' => 'Belum Ada Konsumsi',
+            ];
+        }
+
+        $daysRemaining = round($totalStockKg / $avgDailyFeedKg, 1);
+        $formattedDays = number_format($daysRemaining, 1, ',', '.');
+
+        if ($daysRemaining < 3.0) {
+            $status = 'critical';
+            $label = "Menipis! Habis ±{$formattedDays} hari";
+        } elseif ($daysRemaining < 7.0) {
+            $status = 'warning';
+            $label = "Perlu Pesan ±{$formattedDays} hari";
+        } else {
+            $status = 'safe';
+            $label = "Aman ±{$formattedDays} hari";
+        }
+
+        return [
+            'status' => $status,
+            'total_stock_kg' => $totalStockKg,
+            'total_stock_sak' => $totalStockSak,
+            'avg_daily_feed_kg' => $avgDailyFeedKg,
+            'days_remaining' => $daysRemaining,
+            'label' => $label,
+        ];
+    }
+
+    /**
      * Determine the tiered IP bonus percentage, tonnage rate, label, and recommended bonus amounts.
      */
     public static function evaluateIpBonus(float $ip, int $baseSalary, float $totalWeightKg = 0.0): array

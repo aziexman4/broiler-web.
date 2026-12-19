@@ -376,38 +376,80 @@
                 </div>
 
                 <!-- 3-Step Feed Logistics (Supply Chain) -->
+                @php
+                    $runway = $feedRunway ?? \App\Services\FlockMetricsService::calculateFeedRunway($flock);
+                    $runwayBadgeClass = match ($runway['status']) {
+                        'empty', 'critical' => 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-900/50 dark:text-rose-200 dark:border-rose-700 animate-pulse',
+                        'warning' => 'bg-amber-200 text-amber-900 border-amber-300 dark:bg-amber-900/50 dark:text-amber-200 dark:border-amber-700',
+                        'safe' => 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-900/50 dark:text-emerald-200 dark:border-emerald-700',
+                        default => 'bg-slate-100 text-slate-600 border-slate-300 dark:bg-slate-700 dark:text-slate-300 dark:border-slate-600',
+                    };
+                @endphp
                 <div class="bg-white dark:bg-slate-800 overflow-hidden shadow-md dark:shadow-none sm:rounded-xl border border-amber-200 dark:border-amber-900/50 transition-colors">
-                    <div class="p-6 bg-amber-50 dark:bg-amber-900/20 border-b border-amber-100 dark:border-amber-900/50 flex flex-col md:flex-row justify-between items-center gap-4">
-                        <div class="flex items-center gap-4">
-                            <div class="p-3 bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 rounded-xl">
+                    <div class="p-6 bg-amber-50 dark:bg-amber-900/20 border-b border-amber-100 dark:border-amber-900/50 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+                        <div class="flex items-start gap-4">
+                            <div class="p-3 bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 rounded-xl shrink-0">
                                 <span class="text-2xl">🏭</span>
                             </div>
                             <div>
-                                <h3 class="text-lg font-bold text-amber-900 dark:text-amber-100">Gudang Kandang & Permintaan Pakan</h3>
-                                <div class="flex flex-wrap gap-2 mt-2">
-                                    <span class="text-xs font-bold text-amber-900 dark:text-amber-100 bg-amber-200 dark:bg-amber-800 px-2 py-1 rounded">Pre-Starter: {{ number_format($flock->stock_pre_starter_kg, 2) }} Kg</span>
-                                    <span class="text-xs font-bold text-amber-900 dark:text-amber-100 bg-amber-300 dark:bg-amber-700 px-2 py-1 rounded">Starter: {{ number_format($flock->stock_starter_kg, 2) }} Kg</span>
-                                    <span class="text-xs font-bold text-amber-900 dark:text-amber-100 bg-amber-400 dark:bg-amber-600 px-2 py-1 rounded">Finisher: {{ number_format($flock->stock_finisher_kg, 2) }} Kg</span>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <h3 class="text-lg font-bold text-amber-900 dark:text-amber-100">Gudang Kandang &amp; Permintaan Pakan</h3>
+                                    @if($flock->status === 'active')
+                                        <span id="feed_runway_badge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border {{ $runwayBadgeClass }}">
+                                            {{ in_array($runway['status'], ['critical', 'empty'], true) ? '⚠️ ' : '' }}{{ $runway['label'] }}
+                                        </span>
+                                    @endif
                                 </div>
+                                <div class="flex flex-wrap gap-2 mt-2">
+                                    <span class="text-xs font-bold text-amber-900 dark:text-amber-100 bg-amber-200 dark:bg-amber-800 px-2 py-1 rounded">Pre-Starter: {{ number_format($flock->stock_pre_starter_kg, 2) }} Kg ({{ number_format($flock->stock_pre_starter_kg / 50, 1, ',', '.') }} sak)</span>
+                                    <span class="text-xs font-bold text-amber-900 dark:text-amber-100 bg-amber-300 dark:bg-amber-700 px-2 py-1 rounded">Starter: {{ number_format($flock->stock_starter_kg, 2) }} Kg ({{ number_format($flock->stock_starter_kg / 50, 1, ',', '.') }} sak)</span>
+                                    <span class="text-xs font-bold text-amber-900 dark:text-amber-100 bg-amber-400 dark:bg-amber-600 px-2 py-1 rounded">Finisher: {{ number_format($flock->stock_finisher_kg, 2) }} Kg ({{ number_format($flock->stock_finisher_kg / 50, 1, ',', '.') }} sak)</span>
+                                </div>
+                                @if($flock->status === 'active' && ($runway['avg_daily_feed_kg'] ?? 0) > 0)
+                                    <p id="feed_runway_meta" class="text-[11px] text-amber-800/80 dark:text-amber-300/80 mt-1.5">
+                                        Total stok: <strong>{{ number_format($runway['total_stock_kg'], 1, ',', '.') }} Kg</strong> (&plusmn;{{ number_format($runway['total_stock_sak'], 1, ',', '.') }} sak)
+                                        &bull; Rata-rata konsumsi 3 hari terakhir: <strong>{{ number_format($runway['avg_daily_feed_kg'], 1, ',', '.') }} Kg/hari</strong>.
+                                    </p>
+                                @endif
                             </div>
                         </div>
                         
                         @if($flock->status === 'active' && !Auth::user()->isOwner())
-                        <form action="{{ route('feed_requests.store', $flock) }}" method="POST" class="flex flex-col sm:flex-row items-center gap-2 w-full md:w-auto bg-white dark:bg-slate-700 p-2 rounded-xl shadow-md border border-amber-200 dark:border-slate-600">
+                        <form action="{{ route('feed_requests.store', $flock) }}" method="POST"
+                              x-data="{ reqUnit: 'sak', reqQty: '' }"
+                              class="flex flex-col gap-1.5 w-full lg:w-auto bg-white dark:bg-slate-700 p-2.5 rounded-xl shadow-md border border-amber-200 dark:border-slate-600">
                             @csrf
-                            <select name="feed_type" required class="rounded border-gray-300 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 text-sm w-full sm:w-40 focus:border-amber-500 focus:ring-amber-500">
-                                <option value="">Jenis Pakan...</option>
-                                <option value="Pre-Starter">Pre-Starter</option>
-                                <option value="Starter">Starter</option>
-                                <option value="Finisher">Finisher</option>
-                            </select>
-                            <input type="number" name="amount_kg" placeholder="Jumlah Kg" min="1" required class="rounded border-gray-300 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 text-sm w-full sm:w-28 focus:border-amber-500 focus:ring-amber-500">
-                            <button type="submit" class="w-full sm:w-auto px-3 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm rounded shadow transition flex-shrink-0">
-                                + Minta Pakan
-                            </button>
+                            <input type="hidden" name="amount_kg" :value="reqUnit === 'sak' ? Math.round(((Number(reqQty) || 0) * 50) * 100) / 100 : (Number(reqQty) || 0)">
+                            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                                <select name="feed_type" required class="rounded-lg border-gray-300 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 text-sm w-full sm:w-36 focus:border-amber-500 focus:ring-amber-500">
+                                    <option value="">Jenis Pakan...</option>
+                                    <option value="Pre-Starter">Pre-Starter</option>
+                                    <option value="Starter">Starter</option>
+                                    <option value="Finisher">Finisher</option>
+                                </select>
+                                <input type="number" x-model="reqQty" :step="reqUnit === 'sak' ? '0.5' : '1'" :placeholder="reqUnit === 'sak' ? 'Jml Sak' : 'Jml Kg'" min="0.5" required class="rounded-lg border-gray-300 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 text-sm w-full sm:w-24 focus:border-amber-500 focus:ring-amber-500">
+                                <div class="inline-flex rounded-lg bg-amber-100 dark:bg-slate-800 p-0.5 text-xs font-bold shrink-0">
+                                    <button type="button" @click="reqUnit = 'sak'" :class="reqUnit === 'sak' ? 'bg-amber-600 text-white shadow-xs' : 'text-amber-800 dark:text-slate-300'" class="px-2 py-1.5 rounded-md transition">Sak</button>
+                                    <button type="button" @click="reqUnit = 'kg'" :class="reqUnit === 'kg' ? 'bg-amber-600 text-white shadow-xs' : 'text-amber-800 dark:text-slate-300'" class="px-2 py-1.5 rounded-md transition">Kg</button>
+                                </div>
+                                <button type="submit" class="w-full sm:w-auto px-3 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm rounded-lg shadow transition flex-shrink-0">
+                                    + Minta Pakan
+                                </button>
+                            </div>
+                            <div class="text-[11px] text-amber-800/80 dark:text-amber-200/80 px-0.5" x-show="Number(reqQty) > 0" x-cloak>
+                                <span x-show="reqUnit === 'sak'">Konversi: <strong x-text="((Number(reqQty) || 0) * 50).toLocaleString('id-ID') + ' Kg'"></strong> (1 sak = 50 kg)</span>
+                                <span x-show="reqUnit === 'kg'">Setara: <strong x-text="((Number(reqQty) || 0) / 50).toFixed(2).replace('.', ',') + ' sak'"></strong></span>
+                            </div>
                         </form>
                         @endif
                     </div>
+
+                    @if($flock->status === 'active' && in_array($runway['status'], ['critical', 'empty'], true))
+                        <div id="feed_runway_alert" class="px-6 py-2.5 bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 font-medium flex items-center gap-2">
+                            <span>⚠️</span>
+                            <span><strong>Perhatian Stok Pakan Menipis:</strong> Berdasarkan rata-rata konsumsi harian terakhir, sisa stok pakan kandang diperkirakan cukup untuk <strong>{{ number_format($runway['days_remaining'] ?? 0, 1, ',', '.') }} hari</strong>. Segera ajukan/kirim tambahan pakan agar pemeliharaan tidak terganggu.</span>
+                        </div>
+                    @endif
 
                     <div class="p-0">
                         @if($feedRequests->isEmpty())
@@ -622,39 +664,60 @@
                                 </div>
 
                                 <div class="space-y-4">
-                                    <label class="block text-sm font-bold leading-6 text-slate-900 dark:text-slate-100 border-b dark:border-slate-700 pb-1">Konsumsi Pakan per Fase (Kg)</label>
+                                    <div class="flex items-center justify-between border-b dark:border-slate-700 pb-1">
+                                        <label class="block text-sm font-bold leading-6 text-slate-900 dark:text-slate-100">Konsumsi Pakan per Fase (Kg)</label>
+                                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-900/40 dark:text-emerald-300 dark:border-emerald-800">1 Sak = 50 Kg</span>
+                                    </div>
                                     
                                     <!-- Pre-Starter -->
                                     <div class="bg-amber-50 dark:bg-amber-950/30 rounded-xl p-3 border border-amber-100 dark:border-amber-800">
-                                        <div class="flex justify-between items-center mb-1">
+                                        <div class="flex justify-between items-center mb-1.5">
                                             <label class="block text-xs font-bold text-amber-900 dark:text-amber-200">Pre-Starter</label>
                                             <span class="text-[10px] font-medium" :class="formData.feed_pre_starter_kg > stocks.pre_starter ? 'text-red-600 dark:text-red-400 font-bold' : 'text-amber-700 dark:text-amber-300'">
-                                                Sisa: <span x-text="stocks.pre_starter.toFixed(2)"></span> Kg
+                                                Sisa: <span x-text="stocks.pre_starter.toFixed(2)"></span> Kg (<span x-text="(stocks.pre_starter / 50).toFixed(1)"></span> sak)
                                             </span>
                                         </div>
-                                        <input type="number" min="0" step="0.01" x-model.number="formData.feed_pre_starter_kg" required class="block w-full rounded-md border-0 py-2 text-slate-900 dark:text-slate-100 dark:bg-slate-800 shadow-md ring-1 ring-inset ring-amber-300 dark:ring-amber-700 focus:ring-2 focus:ring-inset focus:ring-amber-500 sm:text-sm sm:leading-6 transition-all" :class="{'ring-red-500 focus:ring-red-500 text-red-900 bg-red-50 dark:bg-red-950/40 dark:text-red-200': formData.feed_pre_starter_kg > stocks.pre_starter}">
+                                        <div class="flex items-center gap-2">
+                                            <input type="number" min="0" step="0.01" x-model.number="formData.feed_pre_starter_kg" @input="sakInputs.pre_starter = ''" required class="block flex-1 rounded-md border-0 py-2 text-slate-900 dark:text-slate-100 dark:bg-slate-800 shadow-md ring-1 ring-inset ring-amber-300 dark:ring-amber-700 focus:ring-2 focus:ring-inset focus:ring-amber-500 sm:text-sm sm:leading-6 transition-all" :class="{'ring-red-500 focus:ring-red-500 text-red-900 bg-red-50 dark:bg-red-950/40 dark:text-red-200': formData.feed_pre_starter_kg > stocks.pre_starter}">
+                                            <div class="flex items-center gap-1 bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 rounded-md px-2 py-1 shrink-0" title="Isi jumlah sak untuk konversi otomatis ke Kg">
+                                                <input type="number" min="0" step="0.25" x-model="sakInputs.pre_starter" @input="applySakToPhase('pre_starter')" placeholder="0" class="w-12 border-0 p-0 text-xs text-center bg-transparent text-slate-800 dark:text-slate-100 focus:ring-0">
+                                                <span class="text-[10px] font-bold text-amber-700 dark:text-amber-300">sak</span>
+                                            </div>
+                                        </div>
                                     </div>
 
                                     <!-- Starter -->
                                     <div class="bg-amber-100 dark:bg-amber-950/40 rounded-xl p-3 border border-amber-200 dark:border-amber-800">
-                                        <div class="flex justify-between items-center mb-1">
+                                        <div class="flex justify-between items-center mb-1.5">
                                             <label class="block text-xs font-bold text-amber-900 dark:text-amber-200">Starter</label>
                                             <span class="text-[10px] font-medium" :class="formData.feed_starter_kg > stocks.starter ? 'text-red-600 dark:text-red-400 font-bold' : 'text-amber-800 dark:text-amber-300'">
-                                                Sisa: <span x-text="stocks.starter.toFixed(2)"></span> Kg
+                                                Sisa: <span x-text="stocks.starter.toFixed(2)"></span> Kg (<span x-text="(stocks.starter / 50).toFixed(1)"></span> sak)
                                             </span>
                                         </div>
-                                        <input type="number" min="0" step="0.01" x-model.number="formData.feed_starter_kg" required class="block w-full rounded-md border-0 py-2 text-slate-900 dark:text-slate-100 dark:bg-slate-800 shadow-md ring-1 ring-inset ring-amber-400 dark:ring-amber-700 focus:ring-2 focus:ring-inset focus:ring-amber-600 sm:text-sm sm:leading-6 transition-all" :class="{'ring-red-500 focus:ring-red-500 text-red-900 bg-red-50 dark:bg-red-950/40 dark:text-red-200': formData.feed_starter_kg > stocks.starter}">
+                                        <div class="flex items-center gap-2">
+                                            <input type="number" min="0" step="0.01" x-model.number="formData.feed_starter_kg" @input="sakInputs.starter = ''" required class="block flex-1 rounded-md border-0 py-2 text-slate-900 dark:text-slate-100 dark:bg-slate-800 shadow-md ring-1 ring-inset ring-amber-400 dark:ring-amber-700 focus:ring-2 focus:ring-inset focus:ring-amber-600 sm:text-sm sm:leading-6 transition-all" :class="{'ring-red-500 focus:ring-red-500 text-red-900 bg-red-50 dark:bg-red-950/40 dark:text-red-200': formData.feed_starter_kg > stocks.starter}">
+                                            <div class="flex items-center gap-1 bg-white dark:bg-slate-800 border border-amber-400 dark:border-amber-700 rounded-md px-2 py-1 shrink-0" title="Isi jumlah sak untuk konversi otomatis ke Kg">
+                                                <input type="number" min="0" step="0.25" x-model="sakInputs.starter" @input="applySakToPhase('starter')" placeholder="0" class="w-12 border-0 p-0 text-xs text-center bg-transparent text-slate-800 dark:text-slate-100 focus:ring-0">
+                                                <span class="text-[10px] font-bold text-amber-800 dark:text-amber-300">sak</span>
+                                            </div>
+                                        </div>
                                     </div>
 
                                     <!-- Finisher -->
                                     <div class="bg-amber-200 dark:bg-amber-950/50 rounded-xl p-3 border border-amber-300 dark:border-amber-800">
-                                        <div class="flex justify-between items-center mb-1">
+                                        <div class="flex justify-between items-center mb-1.5">
                                             <label class="block text-xs font-bold text-amber-900 dark:text-amber-200">Finisher</label>
                                             <span class="text-[10px] font-medium" :class="formData.feed_finisher_kg > stocks.finisher ? 'text-red-600 dark:text-red-400 font-bold' : 'text-amber-900 dark:text-amber-300'">
-                                                Sisa: <span x-text="stocks.finisher.toFixed(2)"></span> Kg
+                                                Sisa: <span x-text="stocks.finisher.toFixed(2)"></span> Kg (<span x-text="(stocks.finisher / 50).toFixed(1)"></span> sak)
                                             </span>
                                         </div>
-                                        <input type="number" min="0" step="0.01" x-model.number="formData.feed_finisher_kg" required class="block w-full rounded-md border-0 py-2 text-slate-900 dark:text-slate-100 dark:bg-slate-800 shadow-md ring-1 ring-inset ring-amber-500 dark:ring-amber-700 focus:ring-2 focus:ring-inset focus:ring-amber-600 sm:text-sm sm:leading-6 transition-all" :class="{'ring-red-500 focus:ring-red-500 text-red-900 bg-red-50 dark:bg-red-950/40 dark:text-red-200': formData.feed_finisher_kg > stocks.finisher}">
+                                        <div class="flex items-center gap-2">
+                                            <input type="number" min="0" step="0.01" x-model.number="formData.feed_finisher_kg" @input="sakInputs.finisher = ''" required class="block flex-1 rounded-md border-0 py-2 text-slate-900 dark:text-slate-100 dark:bg-slate-800 shadow-md ring-1 ring-inset ring-amber-500 dark:ring-amber-700 focus:ring-2 focus:ring-inset focus:ring-amber-600 sm:text-sm sm:leading-6 transition-all" :class="{'ring-red-500 focus:ring-red-500 text-red-900 bg-red-50 dark:bg-red-950/40 dark:text-red-200': formData.feed_finisher_kg > stocks.finisher}">
+                                            <div class="flex items-center gap-1 bg-white dark:bg-slate-800 border border-amber-500 dark:border-amber-700 rounded-md px-2 py-1 shrink-0" title="Isi jumlah sak untuk konversi otomatis ke Kg">
+                                                <input type="number" min="0" step="0.25" x-model="sakInputs.finisher" @input="applySakToPhase('finisher')" placeholder="0" class="w-12 border-0 p-0 text-xs text-center bg-transparent text-slate-800 dark:text-slate-100 focus:ring-0">
+                                                <span class="text-[10px] font-bold text-amber-900 dark:text-amber-300">sak</span>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
 
@@ -733,6 +796,15 @@
                         starter: {{ $flock->stock_starter_kg ?? 0 }},
                         finisher: {{ $flock->stock_finisher_kg ?? 0 }}
                     },
+                    sakInputs: {
+                        pre_starter: '',
+                        starter: '',
+                        finisher: ''
+                    },
+                    applySakToPhase(phase) {
+                        const kg = Math.round(((parseFloat(this.sakInputs[phase]) || 0) * 50) * 100) / 100;
+                        this.formData['feed_' + phase + '_kg'] = kg;
+                    },
                     formData: {
                         record_date: new Date().toISOString().split('T')[0],
                         mortality: 0,
@@ -780,6 +852,7 @@
                                     feed_finisher_kg: 0,
                                     average_weight_gram: ''
                                 };
+                                this.sakInputs = { pre_starter: '', starter: '', finisher: '' };
                             } else {
                                 this.errorMessage = data.message || 'Terjadi kesalahan saat menyimpan data.';
                             }
@@ -860,10 +933,29 @@
                         const stockText = document.querySelector('.flex.flex-wrap.gap-2.mt-2');
                         if (stockText) {
                             stockText.innerHTML = `
-                                <span class="text-xs font-bold text-amber-900 dark:text-amber-100 bg-amber-200 dark:bg-amber-800 px-2 py-1 rounded">Pre-Starter: ${data.stock_pre_starter.toFixed(2)} Kg</span>
-                                <span class="text-xs font-bold text-amber-900 dark:text-amber-100 bg-amber-300 dark:bg-amber-700 px-2 py-1 rounded">Starter: ${data.stock_starter.toFixed(2)} Kg</span>
-                                <span class="text-xs font-bold text-amber-900 dark:text-amber-100 bg-amber-400 dark:bg-amber-600 px-2 py-1 rounded">Finisher: ${data.stock_finisher.toFixed(2)} Kg</span>
+                                <span class="text-xs font-bold text-amber-900 dark:text-amber-100 bg-amber-200 dark:bg-amber-800 px-2 py-1 rounded">Pre-Starter: ${data.stock_pre_starter.toFixed(2)} Kg (${(data.stock_pre_starter / 50).toFixed(1).replace('.', ',')} sak)</span>
+                                <span class="text-xs font-bold text-amber-900 dark:text-amber-100 bg-amber-300 dark:bg-amber-700 px-2 py-1 rounded">Starter: ${data.stock_starter.toFixed(2)} Kg (${(data.stock_starter / 50).toFixed(1).replace('.', ',')} sak)</span>
+                                <span class="text-xs font-bold text-amber-900 dark:text-amber-100 bg-amber-400 dark:bg-amber-600 px-2 py-1 rounded">Finisher: ${data.stock_finisher.toFixed(2)} Kg (${(data.stock_finisher / 50).toFixed(1).replace('.', ',')} sak)</span>
                             `;
+                        }
+
+                        if (data.feed_runway) {
+                            const badge = document.getElementById('feed_runway_badge');
+                            if (badge) {
+                                const isUrgent = data.feed_runway.status === 'critical' || data.feed_runway.status === 'empty';
+                                const clsMap = {
+                                    empty: 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-900/50 dark:text-rose-200 dark:border-rose-700 animate-pulse',
+                                    critical: 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-900/50 dark:text-rose-200 dark:border-rose-700 animate-pulse',
+                                    warning: 'bg-amber-200 text-amber-900 border-amber-300 dark:bg-amber-900/50 dark:text-amber-200 dark:border-amber-700',
+                                    safe: 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-900/50 dark:text-emerald-200 dark:border-emerald-700',
+                                };
+                                badge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ' + (clsMap[data.feed_runway.status] || 'bg-slate-100 text-slate-600 border-slate-300');
+                                badge.textContent = (isUrgent ? '⚠️ ' : '') + data.feed_runway.label;
+                            }
+                            const meta = document.getElementById('feed_runway_meta');
+                            if (meta && data.feed_runway.avg_daily_feed_kg > 0) {
+                                meta.innerHTML = `Total stok: <strong>${data.feed_runway.total_stock_kg.toFixed(1).replace('.', ',')} Kg</strong> (±${data.feed_runway.total_stock_sak.toFixed(1).replace('.', ',')} sak) &bull; Rata-rata konsumsi 3 hari terakhir: <strong>${data.feed_runway.avg_daily_feed_kg.toFixed(1).replace('.', ',')} Kg/hari</strong>.`;
+                            }
                         }
 
                         const stockDisplay = document.getElementById('current_stock_display');

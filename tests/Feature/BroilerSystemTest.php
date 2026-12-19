@@ -1490,4 +1490,86 @@ class BroilerSystemTest extends TestCase
         $payslipPdf->assertOk();
         $this->assertStringStartsWith('%PDF-', $payslipPdf->getContent());
     }
+
+    public function test_feed_runway_calculation_badges_and_sak_converter_ui(): void
+    {
+        $owner = User::factory()->create(['role' => 'owner']);
+        $worker = User::factory()->create(['role' => 'worker', 'name' => 'Hadiannur Uji']);
+
+        $flock = Flock::create([
+            'name' => 'Kandang Runway Uji',
+            'breed' => 'Cobb 500',
+            'start_date' => '2026-12-01',
+            'initial_population' => 2000,
+            'status' => 'active',
+            'worker_id' => $worker->id,
+            'stock_pre_starter_kg' => 0,
+            'stock_starter_kg' => 500, // 10 sak
+            'stock_finisher_kg' => 0,
+        ]);
+
+        // 3 recent days consuming 200 kg/day -> 500 / 200 = 2.5 days (critical < 3 days)
+        foreach (['2026-12-10', '2026-12-11', '2026-12-12'] as $d) {
+            $flock->dailyRecords()->create([
+                'record_date' => $d,
+                'mortality' => 1,
+                'culling' => 0,
+                'feed_pre_starter_kg' => 0,
+                'feed_starter_kg' => 200,
+                'feed_finisher_kg' => 0,
+                'average_weight_gram' => 600,
+            ]);
+        }
+
+        $critical = FlockMetricsService::calculateFeedRunway($flock->fresh('dailyRecords'));
+        $this->assertSame('critical', $critical['status']);
+        $this->assertSame(2.5, $critical['days_remaining']);
+        $this->assertSame(200.0, $critical['avg_daily_feed_kg']);
+        $this->assertSame(10.0, $critical['total_stock_sak']);
+
+        // Warning tier: 1000 kg / 200 kg = 5.0 days
+        $flock->update(['stock_starter_kg' => 1000]);
+        $warning = FlockMetricsService::calculateFeedRunway($flock->fresh('dailyRecords'));
+        $this->assertSame('warning', $warning['status']);
+        $this->assertSame(5.0, $warning['days_remaining']);
+
+        // Safe tier: 2000 kg / 200 kg = 10.0 days
+        $flock->update(['stock_starter_kg' => 2000]);
+        $safe = FlockMetricsService::calculateFeedRunway($flock->fresh('dailyRecords'));
+        $this->assertSame('safe', $safe['status']);
+        $this->assertSame(10.0, $safe['days_remaining']);
+
+        // Set back to critical to verify UI alert & Sak converter across pages
+        $flock->update(['stock_starter_kg' => 500]);
+
+        $indexResp = $this->actingAs($owner)->get(route('flocks.index'));
+        $indexResp->assertOk();
+        $indexResp->assertSee('Menipis! Habis');
+        $indexResp->assertSee('2,5 hari');
+
+        $showResp = $this->actingAs($worker)->get(route('flocks.show', $flock));
+        $showResp->assertOk();
+        $showResp->assertSee('Perhatian Stok Pakan Menipis');
+        $showResp->assertSee('1 sak = 50 kg');
+        $showResp->assertSee('10,0 sak');
+
+        $createResp = $this->actingAs($worker)->get(route('daily_records.create', $flock));
+        $createResp->assertOk();
+        $createResp->assertSee('Bantu Hitung: 1 Sak = 50 Kg');
+        $createResp->assertSee('Menipis! Habis');
+
+        // AJAX daily record store returns updated feed_runway (350 kg / 200 kg = 1.8 days)
+        $jsonResp = $this->actingAs($worker)->postJson(route('daily_records.store', $flock), [
+            'record_date' => '2026-12-13',
+            'mortality' => 1,
+            'culling' => 0,
+            'feed_pre_starter_kg' => 0,
+            'feed_starter_kg' => 150,
+            'feed_finisher_kg' => 0,
+            'average_weight_gram' => 650,
+        ]);
+        $jsonResp->assertOk();
+        $jsonResp->assertJsonPath('feed_runway.status', 'critical');
+        $jsonResp->assertJsonPath('feed_runway.total_stock_kg', 350);
+    }
 }

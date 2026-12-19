@@ -6,6 +6,7 @@ use App\Models\DailyRecord;
 use App\Models\FeedInventory;
 use App\Models\Flock;
 use App\Models\SystemSetting;
+use App\Services\FlockMetricsService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -135,7 +136,9 @@ class DailyRecordController extends Controller
         Gate::authorize('update', $flock);
         $this->ensureFlockIsActive($flock);
 
-        return view('daily_records.create', compact('flock'));
+        $feedRunway = FlockMetricsService::calculateFeedRunway($flock);
+
+        return view('daily_records.create', compact('flock', 'feedRunway'));
     }
 
     /**
@@ -256,6 +259,7 @@ class DailyRecordController extends Controller
                     ],
                 ],
                 'records' => $tableRecords,
+                'feed_runway' => FlockMetricsService::calculateFeedRunway($flock, $allRecords),
                 'current_stock' => $flock->current_feed_stock_kg,
                 'stock_pre_starter' => $flock->stock_pre_starter_kg,
                 'stock_starter' => $flock->stock_starter_kg,

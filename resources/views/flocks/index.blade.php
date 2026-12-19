@@ -291,9 +291,26 @@
                                             <td class="py-3 px-4 text-slate-600 dark:text-slate-300">{{ \Carbon\Carbon::parse($flock->start_date)->format('d M Y') }}</td>
                                             <td class="py-3 px-4 text-slate-600 dark:text-slate-300">{{ number_format($flock->initial_population) }} ekor</td>
                                             <td class="py-3 px-4">
-                                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium {{ $flock->status === 'active' ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-gray-300' }}">
-                                                    {{ ucfirst($flock->status) }}
-                                                </span>
+                                                <div class="flex flex-col items-start gap-1">
+                                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium {{ $flock->status === 'active' ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-gray-300' }}">
+                                                        {{ ucfirst($flock->status) }}
+                                                    </span>
+                                                    @if($flock->status === 'active' && isset($flock->feed_runway))
+                                                        @php
+                                                            $rw = $flock->feed_runway;
+                                                            $rwClass = match ($rw['status']) {
+                                                                'empty', 'critical' => 'bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-900/40 dark:text-rose-300 dark:border-rose-800',
+                                                                'warning' => 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-800',
+                                                                'safe' => 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-800',
+                                                                default => 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700',
+                                                            };
+                                                        @endphp
+                                                        <span title="Estimasi daya tahan sisa stok pakan ({{ number_format($rw['total_stock_kg'], 1, ',', '.') }} Kg / ±{{ number_format($rw['total_stock_sak'], 1, ',', '.') }} sak)"
+                                                            class="inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-bold whitespace-nowrap {{ $rwClass }}">
+                                                            {{ $rw['status'] === 'critical' || $rw['status'] === 'empty' ? '⚠️ ' : '' }}{{ $rw['label'] }}
+                                                        </span>
+                                                    @endif
+                                                </div>
                                             </td>
                                             <td class="py-3 px-4 text-right">
                                                 <div class="inline-flex items-center gap-2">

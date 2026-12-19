@@ -22,13 +22,15 @@ class FlockController extends Controller
     {
         $user = $request->user();
 
-        $baseQuery = Flock::with(['worker', 'coop'])
+        $baseQuery = Flock::with(['worker', 'coop', 'dailyRecords'])
             ->when(!$user->isOwner(), fn ($query) => $query->where('worker_id', $user->id))
             ->orderByRaw("CASE WHEN status = 'active' THEN 0 ELSE 1 END")
             ->orderByDesc('start_date')
             ->orderByDesc('id');
 
-        $flocks = $baseQuery->get();
+        $flocks = $baseQuery->get()->each(function (Flock $flock) {
+            $flock->feed_runway = FlockMetricsService::calculateFeedRunway($flock, $flock->dailyRecords);
+        });
 
         $workers = User::where('role', 'worker')->get();
         $coops = $user->isOwner()
@@ -119,6 +121,7 @@ class FlockController extends Controller
         $harvests = $flock->harvests()->orderBy('harvest_date', 'desc')->get();
 
         $metrics = FlockMetricsService::calculateForFlock($flock, $dailyRecords, $harvests);
+        $feedRunway = FlockMetricsService::calculateFeedRunway($flock, $dailyRecords);
         $canManageEnterprise = Gate::allows('manage-enterprise');
 
         $totalMortality = $metrics['total_mortality'];
@@ -199,7 +202,7 @@ class FlockController extends Controller
             'livePopulation', 'totalFeedConsumed', 'totalHarvestSold', 'totalHarvestWeight', 
             'totalRevenue', 'fcr', 'ip', 'livability', 'avgWeightKg', 'harvestAge',
             'chartDates', 'chartMortality', 'chartFeed', 'latestHarvest', 'bepChartData',
-            'totalCost', 'estimatedRevenue', 'netProfit', 'feedRequests'
+            'totalCost', 'estimatedRevenue', 'netProfit', 'feedRequests', 'feedRunway'
         ));
     }
 
