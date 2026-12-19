@@ -21,8 +21,8 @@ class UserSeeder extends Seeder
                 'base_salary' => 5000000,
             ],
             [
-                'email' => 'harries@smartcoop.com',
-                'name' => 'Muhammad Harries Rasyadi',
+                'email' => 'hadiannur@smartcoop.com',
+                'name' => 'Hadiannur',
                 'role' => 'worker',
                 'base_salary' => 2800000,
             ],

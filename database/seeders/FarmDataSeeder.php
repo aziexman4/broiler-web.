@@ -39,7 +39,7 @@ class FarmDataSeeder extends Seeder
             Flock::query()->delete();
 
             $owner = User::where('role', 'owner')->first();
-            $harries = User::where('email', 'harries@smartcoop.com')->first();
+            $hadiannur = User::where('email', 'hadiannur@smartcoop.com')->first();
             $danang = User::where('email', 'danang@smartcoop.com')->first();
             $mujawiri = User::where('email', 'mujawiri@smartcoop.com')->first();
 
@@ -61,11 +61,11 @@ class FarmDataSeeder extends Seeder
             $coopHanau = Coop::updateOrCreate(
                 ['name' => 'Kandang Hanau'],
                 [
-                    'tagline' => 'Sistem Informasi Manajemen Kepegawaian & Monitoring Produktivitas Kandang Ayam Broiler',
-                    'address' => 'Desa Pembuang Hulu I, Kec. Hanau, Kab. Seruyan, Kalimantan Tengah',
+                    'tagline' => 'Unit Kandang Nyata PKL — Peternakan Broiler Hanau',
+                    'address' => 'Jl. Bahaur, Desa Pembuang Hulu I, Kec. Hanau, Kab. Seruyan, Kalimantan Tengah',
                     'phone' => '(0538) 21088',
-                    'email' => 'hanau@smartcoop.com',
-                    'manager_name' => $harries ? $harries->name : 'Muhammad Harries Rasyadi',
+                    'email' => 'hadiannur@smartcoop.com',
+                    'manager_name' => $hadiannur ? $hadiannur->name : 'Hadiannur',
                     'is_headquarters' => true,
                 ]
             );
@@ -73,8 +73,8 @@ class FarmDataSeeder extends Seeder
             $coopSeruyan = Coop::updateOrCreate(
                 ['name' => 'Kandang Seruyan Utama'],
                 [
-                    'tagline' => 'Unit Produksi Broiler Wilayah Seruyan Hilir',
-                    'address' => 'Jl. Ahmad Yani, Kuala Pembuang, Kec. Seruyan Hilir, Kab. Seruyan, Kalimantan Tengah',
+                    'tagline' => 'Data Simulasi Pengujian Multi-Unit (Mitra 2)',
+                    'address' => 'Unit Simulasi Pengujian Multi-Unit — Wilayah Seruyan',
                     'phone' => '(0538) 22104',
                     'email' => 'seruyan@smartcoop.com',
                     'manager_name' => $danang ? $danang->name : 'Danang Onky Romadhoni',
@@ -85,8 +85,8 @@ class FarmDataSeeder extends Seeder
             $coopPlasmaC = Coop::updateOrCreate(
                 ['name' => 'Kandang Plasma C'],
                 [
-                    'tagline' => 'Unit Kemitraan Plasma Broiler Wilayah Danau Sembuluh',
-                    'address' => 'Desa Telaga Pulang, Kec. Danau Sembuluh, Kab. Seruyan, Kalimantan Tengah',
+                    'tagline' => 'Data Simulasi Pengujian Multi-Unit (Mitra 3)',
+                    'address' => 'Unit Simulasi Pengujian Multi-Unit — Wilayah Plasma C',
                     'phone' => '(0538) 23019',
                     'email' => 'plasmac@smartcoop.com',
                     'manager_name' => $mujawiri ? $mujawiri->name : 'Mujawiri Apandie',
@@ -135,27 +135,30 @@ class FarmDataSeeder extends Seeder
 
             // -------------------------------------------------------------
             // 3. NON-OVERLAPPING FLOCK DEFINITIONS (9 Closed + 3 Active)
-            //    Kandang Hanau uses explicit PKL cycle dates:
-            //    - Siklus 3: 16 Sep 2026 -> 20 Okt 2026 (34 hari panen)
-            //    - Siklus 4 (Aktif): Jumat 06 Nov 2026 -> hari ini (penuh)
+            //    Kandang Hanau (NYATA — Bapak Hadiannur) sesuai fakta PKL:
+            //    Periode PKL: 28 Sep 2026 s.d. 28 Nov 2026 (2x panen!)
+            //    - Siklus 1 (Pra-PKL): 15 Jun 2026 -> 19 Jul 2026 (34 hari)
+            //    - Siklus 2 (Panen PKL #1): 21 Sep 2026 -> 22 Okt 2026 (umur 7 hari saat masuk 28 Sep!)
+            //    - Siklus 3 (Panen PKL #2): 27 Okt 2026 -> 27 Nov 2026 (31 hari panen akhir PKL)
+            //    - Siklus 4 (Aktif): 04 Des 2026 -> hari ini
             // -------------------------------------------------------------
-            $hanauActiveStart = Carbon::create(2026, 11, 6)->startOfDay();
+            $hanauActiveStart = Carbon::create(2026, 12, 4)->startOfDay();
             $hanauActiveDays = $today->greaterThanOrEqualTo($hanauActiveStart)
                 ? min(35, (int) $hanauActiveStart->diffInDays($today) + 1)
                 : 1;
 
             $flockDefinitions = [
-                // Unit A: Kandang Hanau (Harries — Tier IP >= 400 -> Bonus 20%)
+                // Unit A: Kandang Hanau (NYATA — Hadiannur — Tier IP >= 400 -> Bonus 20%)
                 [
                     'coop' => $coopHanau,
                     'name' => 'Kandang Hanau - Siklus 1',
                     'breed' => 'Cobb 500',
                     'initial_population' => 4500,
                     'status' => 'closed',
-                    'start_date' => '2026-02-18',
-                    'harvest_age' => 35,
-                    'days_recorded' => 35,
-                    'worker' => $harries,
+                    'start_date' => '2026-06-15',
+                    'harvest_age' => 34,
+                    'days_recorded' => 34,
+                    'worker' => $hadiannur,
                     'price_per_kg' => 22600,
                     'feed_price_per_kg' => 8800,
                     'buyer' => 'CV Unggas Jaya',
@@ -163,29 +166,31 @@ class FarmDataSeeder extends Seeder
                 ],
                 [
                     'coop' => $coopHanau,
-                    'name' => 'Kandang Hanau - Siklus 2',
+                    'name' => 'Kandang Hanau - Siklus 2 (Panen PKL 1)',
                     'breed' => 'Cobb 500',
                     'initial_population' => 5000,
                     'status' => 'closed',
-                    'start_date' => '2026-05-05',
-                    'harvest_age' => 35,
-                    'days_recorded' => 35,
-                    'worker' => $harries,
+                    'start_date' => '2026-09-21', // Umur 7 hari tepat saat mulai PKL 28 Sep 2026
+                    'harvest_age' => 31,          // Panen ke-1 selama PKL (22 Okt 2026)
+                    'days_recorded' => 31,
+                    'target_weight_kg' => 1.80,   // Realistis umur 31 hari (~FCR 1.41, IP ~406)
+                    'worker' => $hadiannur,
                     'price_per_kg' => 23200,
                     'feed_price_per_kg' => 8900,
-                    'buyer' => 'PT Ayam Makmur',
+                    'buyer' => 'PT Mitra Broiler',
                     'tier' => 'high',
                 ],
                 [
                     'coop' => $coopHanau,
-                    'name' => 'Kandang Hanau - Siklus 3',
+                    'name' => 'Kandang Hanau - Siklus 3 (Panen PKL 2)',
                     'breed' => 'Cobb 500',
                     'initial_population' => 5000,
                     'status' => 'closed',
-                    'start_date' => '2026-09-16', // 5 hari sebelum 21 Sep 2026
-                    'harvest_age' => 34,          // Selesai panen dalam 34 hari (20 Okt 2026)
-                    'days_recorded' => 34,
-                    'worker' => $harries,
+                    'start_date' => '2026-10-27', // Istirahat kandang 5 hari pascapanen #1
+                    'harvest_age' => 31,          // Panen ke-2 selama PKL (27 Nov 2026)
+                    'days_recorded' => 31,
+                    'target_weight_kg' => 1.78,   // Realistis umur 31 hari (~FCR 1.43, IP ~397)
+                    'worker' => $hadiannur,
                     'price_per_kg' => 22900,
                     'feed_price_per_kg' => 8850,
                     'buyer' => 'UD Berkah Broiler',
@@ -198,10 +203,10 @@ class FarmDataSeeder extends Seeder
                     'breed' => 'Cobb 500',
                     'initial_population' => 5000,
                     'status' => 'active',
-                    'start_date' => $hanauActiveStart->toDateString(), // Jumat, 2 minggu setelah panen 20 Okt -> 06 Nov 2026
+                    'start_date' => $hanauActiveStart->toDateString(),
                     'harvest_age' => null,
-                    'days_recorded' => $hanauActiveDays, // Terisi penuh s.d. hari ini (6-25 Nov = 20 hari)
-                    'worker' => $harries,
+                    'days_recorded' => $hanauActiveDays,
+                    'worker' => $hadiannur,
                     'tier' => 'high',
                     'planned_shipments' => ['Pre-Starter' => 3300, 'Starter' => 3200],
                     'pending_request' => ['feed_type' => 'Finisher', 'amount_kg' => 3500, 'days_ago' => 1],
@@ -381,6 +386,9 @@ class FarmDataSeeder extends Seeder
                     'mid' => [18.8, 4.02, 2.08, 3],
                     default => [19.8, 4.15, 1.97, 3],
                 };
+                if (isset($def['target_weight_kg'])) {
+                    $targetHarvestWeightKg = (float) $def['target_weight_kg'];
+                }
 
                 $consumedByPhase = [
                     'Pre-Starter' => 0.0,

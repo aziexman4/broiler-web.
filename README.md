@@ -5,7 +5,7 @@ Aplikasi web berbasis **Laravel 13**, **TailwindCSS**, **Alpine.js**, **Chart.js
 > **Proyek Praktik Kerja Lapangan (PKL)**  
 > **Pengembang**: M Aulia Aziz (`2310020119`)  
 > **Program Studi**: S1 Sistem Informasi — Fakultas Teknologi Informasi, Universitas Islam Kalimantan (UNISKA) Muhammad Arsyad Al Banjari Banjarmasin  
-> **Studi Kasus Unit**: Kandang Hanau (Pusat), Kandang Seruyan Utama, & Kandang Plasma C — Kabupaten Seruyan, Kalimantan Tengah.
+> **Studi Kasus Unit**: Kandang Hanau (Nyata — Milik Bapak Hadiannur, Jl. Bahaur, Desa Pembuang Hulu I, Kec. Hanau, Kab. Seruyan, Kalimantan Tengah), disertai 2 unit simulasi multi-unit (`Kandang Seruyan Utama` & `Kandang Plasma C`).
 
 ---
 
@@ -83,10 +83,10 @@ Pada environment `local`, halaman `/login` menyediakan kartu **Akses Cepat Demo 
 
 | Peran | Nama Pengguna | Unit Kandang | Email | Kata Sandi |
 | :--- | :--- | :--- | :--- | :--- |
-| **Owner / Pemilik** | Owner SmartCoop | Seluruh Unit (Pusat) | `owner@smartcoop.com` | `password` |
-| **Pekerja Kandang** | Muhammad Harries Rasyadi | Kandang Hanau | `harries@smartcoop.com` | `password` |
-| **Pekerja Kandang** | Danang Onky Romadhoni | Kandang Seruyan Utama | `danang@smartcoop.com` | `password` |
-| **Pekerja Kandang** | Mujawiri Apandie | Kandang Plasma C | `mujawiri@smartcoop.com` | `password` |
+| **Owner / Manajemen Pusat** | Owner SmartCoop | Pengawasan Seluruh Unit | `owner@smartcoop.com` | `password` |
+| **Mitra / Penjaga Kandang** | Hadiannur | Kandang Hanau *(Nyata)* | `hadiannur@smartcoop.com` | `password` |
+| **Mitra / Penjaga Kandang** | Danang Onky Romadhoni | Kandang Seruyan Utama *(Simulasi)* | `danang@smartcoop.com` | `password` |
+| **Mitra / Penjaga Kandang** | Mujawiri Apandie | Kandang Plasma C *(Simulasi)* | `mujawiri@smartcoop.com` | `password` |
 
 ---
 

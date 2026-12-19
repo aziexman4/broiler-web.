@@ -142,10 +142,10 @@
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             @php
                                 $demoAccounts = [
-                                    ['label' => 'Owner / Pemilik', 'sub' => 'Kontrol Penuh', 'email' => 'owner@smartcoop.com'],
-                                    ['label' => 'Harries', 'sub' => 'Kandang Hanau', 'email' => 'harries@smartcoop.com'],
-                                    ['label' => 'Danang', 'sub' => 'Kandang Seruyan Utama', 'email' => 'danang@smartcoop.com'],
-                                    ['label' => 'Mujawiri', 'sub' => 'Kandang Plasma C', 'email' => 'mujawiri@smartcoop.com'],
+                                    ['label' => 'Owner / Pusat', 'sub' => 'Kontrol & Pengawasan', 'email' => 'owner@smartcoop.com'],
+                                    ['label' => 'Hadiannur', 'sub' => 'Kandang Hanau (Nyata)', 'email' => 'hadiannur@smartcoop.com'],
+                                    ['label' => 'Danang', 'sub' => 'Simulasi — Seruyan Utama', 'email' => 'danang@smartcoop.com'],
+                                    ['label' => 'Mujawiri', 'sub' => 'Simulasi — Plasma C', 'email' => 'mujawiri@smartcoop.com'],
                                 ];
                             @endphp
                             @foreach($demoAccounts as $demo)
