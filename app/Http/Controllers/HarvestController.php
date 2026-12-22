@@ -219,7 +219,7 @@ class HarvestController extends Controller
         $livePopulation = max(0, $flock->initial_population - $totalMortality - $totalCulling - $alreadyHarvested);
 
         $defaultMarketPrice = (int) (SystemSetting::where('key', 'global_market_price')->value('value') ?? 23000);
-        $defaultFeedPrice = (int) (SystemSetting::where('key', 'feed_price')->value('value') ?? 9000);
+        $autoFeedPrice = FlockMetricsService::getWeightedAverageFeedPrice(now()->format('Y-m-d'));
         $nextReceiptNumber = $this->generateReceiptNumber(now()->format('Y-m-d'));
         $recentBuyers = Harvest::query()
             ->whereNotNull('buyer_name')
@@ -234,7 +234,7 @@ class HarvestController extends Controller
             'livePopulation',
             'alreadyHarvested',
             'defaultMarketPrice',
-            'defaultFeedPrice',
+            'autoFeedPrice',
             'nextReceiptNumber',
             'recentBuyers'
         ));
@@ -265,7 +265,7 @@ class HarvestController extends Controller
             'chickens_sold' => ['nullable', 'integer', 'min:1', 'max:' . max(1, $availableChickens)],
             'total_weight_kg' => [empty($weighingsInput) ? 'required' : 'nullable', 'numeric', 'min:0.01'],
             'chicken_price_per_kg' => 'required|numeric|min:0',
-            'feed_price_per_kg' => 'required|numeric|min:0',
+            'feed_price_per_kg' => 'nullable|numeric|min:0',
             'buyer_name' => 'required|string|max:255',
             'notes' => 'nullable|string|max:1000',
             'payment_status' => 'nullable|in:paid,partial,unpaid',
@@ -295,6 +295,9 @@ class HarvestController extends Controller
         }
 
         $shouldCloseFlock = !$request->has('close_flock') || $request->boolean('close_flock');
+        $resolvedFeedPrice = isset($validated['feed_price_per_kg']) && $validated['feed_price_per_kg'] !== null
+            ? (float) $validated['feed_price_per_kg']
+            : FlockMetricsService::getWeightedAverageFeedPrice($validated['harvest_date']);
 
         $harvest = $this->recordHarvestAndCloseFlock($flock, [
             'receipt_number' => $validated['receipt_number'] ?? null,
@@ -304,7 +307,7 @@ class HarvestController extends Controller
             'buyer_name' => $validated['buyer_name'],
             'notes' => $validated['notes'] ?? null,
             'chicken_price_per_kg' => (float) $validated['chicken_price_per_kg'],
-            'feed_price_per_kg' => (float) $validated['feed_price_per_kg'],
+            'feed_price_per_kg' => $resolvedFeedPrice,
             'payment_status' => $validated['payment_status'] ?? 'paid',
             'paid_amount' => $validated['paid_amount'] ?? null,
             'weighings' => $validated['weighings'] ?? [],
@@ -376,7 +379,11 @@ class HarvestController extends Controller
             ->limit(15)
             ->pluck('buyer_name');
 
-        return view('harvests.edit', compact('flock', 'harvest', 'maxAvailable', 'otherHarvested', 'recentBuyers'));
+        $autoFeedPrice = FlockMetricsService::getWeightedAverageFeedPrice(
+            optional($harvest->harvest_date)->format('Y-m-d')
+        );
+
+        return view('harvests.edit', compact('flock', 'harvest', 'maxAvailable', 'otherHarvested', 'recentBuyers', 'autoFeedPrice'));
     }
 
     /**
@@ -405,7 +412,7 @@ class HarvestController extends Controller
             'chickens_sold' => ['nullable', 'integer', 'min:1', 'max:' . max(1, $availableChickens)],
             'total_weight_kg' => [empty($weighingsInput) ? 'required' : 'nullable', 'numeric', 'min:0.01'],
             'chicken_price_per_kg' => 'required|numeric|min:0',
-            'feed_price_per_kg' => 'required|numeric|min:0',
+            'feed_price_per_kg' => 'nullable|numeric|min:0',
             'buyer_name' => 'required|string|max:255',
             'notes' => 'nullable|string|max:1000',
             'payment_status' => 'nullable|in:paid,partial,unpaid',
@@ -435,13 +442,16 @@ class HarvestController extends Controller
         }
 
         $shouldCloseFlock = $request->boolean('close_flock');
+        $resolvedFeedPrice = isset($validated['feed_price_per_kg']) && $validated['feed_price_per_kg'] !== null
+            ? (float) $validated['feed_price_per_kg']
+            : FlockMetricsService::getWeightedAverageFeedPrice($validated['harvest_date']);
 
-        DB::transaction(function () use ($flock, $harvest, $validated, $totalChickensSold, $totalWeightKg, $shouldCloseFlock) {
+        DB::transaction(function () use ($flock, $harvest, $validated, $totalChickensSold, $totalWeightKg, $shouldCloseFlock, $resolvedFeedPrice) {
             $linkedCashFlow = $this->findLinkedCashFlow($flock, $harvest);
 
             $totalFeedConsumed = (float) $flock->dailyRecords()
                 ->sum(DB::raw('feed_pre_starter_kg + feed_starter_kg + feed_finisher_kg'));
-            $cumulativeFeedCost = $totalFeedConsumed * (float) $validated['feed_price_per_kg'];
+            $cumulativeFeedCost = $totalFeedConsumed * $resolvedFeedPrice;
             $priorFeedCost = (float) $flock->harvests()->where('id', '!=', $harvest->id)->sum('total_feed_cost');
             $priorChickensSold = (int) $flock->harvests()->where('id', '!=', $harvest->id)->sum('total_chickens_sold');
 
@@ -476,7 +486,7 @@ class HarvestController extends Controller
                 'buyer_name' => $validated['buyer_name'],
                 'notes' => $validated['notes'] ?? null,
                 'chicken_price_per_kg' => (float) $validated['chicken_price_per_kg'],
-                'feed_price_per_kg' => (float) $validated['feed_price_per_kg'],
+                'feed_price_per_kg' => $resolvedFeedPrice,
                 'total_feed_cost' => $totalFeedCost,
                 'gross_revenue' => $grossRevenue,
                 'net_profit' => $netProfit,
@@ -623,9 +633,9 @@ class HarvestController extends Controller
 
             $totalFeedConsumed = (float) $flock->dailyRecords()
                 ->sum(DB::raw('feed_pre_starter_kg + feed_starter_kg + feed_finisher_kg'));
-            $feedPrice = (float) ($latestHarvest->feed_price_per_kg > 0
-                ? $latestHarvest->feed_price_per_kg
-                : (SystemSetting::where('key', 'feed_price')->value('value') ?? 9000));
+            $feedPrice = FlockMetricsService::getWeightedAverageFeedPrice(
+                optional($latestHarvest->harvest_date)->format('Y-m-d')
+            );
             $cumulativeFeedCost = $totalFeedConsumed * $feedPrice;
             $priorFeedCost = (float) $otherHarvests->sum('total_feed_cost');
             $finalFeedCost = max(0.0, $cumulativeFeedCost - $priorFeedCost);
@@ -673,7 +683,7 @@ class HarvestController extends Controller
         $totalWeightKg = ($livePopulation * $avgWeightGram) / 1000;
 
         $marketPrice = (float) (SystemSetting::where('key', 'global_market_price')->value('value') ?? 23000);
-        $feedPrice = (float) (SystemSetting::where('key', 'feed_price')->value('value') ?? 9000);
+        $feedPrice = FlockMetricsService::getWeightedAverageFeedPrice(now()->format('Y-m-d'));
 
         $this->recordHarvestAndCloseFlock($flock, [
             'harvest_date' => now()->format('Y-m-d'),

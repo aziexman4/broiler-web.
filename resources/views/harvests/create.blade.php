@@ -107,8 +107,8 @@
                             </div>
                         </div>
 
-                        <!-- Harga -->
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <!-- Harga Jual Broker -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
                             <div>
                                 <x-input-label for="chicken_price_per_kg" :value="__('Harga Jual Ayam per Kg (Rp)')" />
                                 <input id="chicken_price_per_kg" x-model.number="pricePerKg" type="number" step="0.01" min="0" name="chicken_price_per_kg" required
@@ -116,10 +116,9 @@
                                 <x-input-error :messages="$errors->get('chicken_price_per_kg')" class="mt-1" />
                             </div>
 
-                            <div>
-                                <x-input-label for="feed_price_per_kg" :value="__('Harga Beli Pakan per Kg (Rp)')" />
-                                <x-text-input id="feed_price_per_kg" class="block mt-1 w-full dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100" type="number" step="0.01" name="feed_price_per_kg" :value="old('feed_price_per_kg', $defaultFeedPrice ?? 9000)" required min="0" />
-                                <x-input-error :messages="$errors->get('feed_price_per_kg')" class="mt-1" />
+                            <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
+                                <div class="font-semibold text-slate-700 dark:text-slate-200">Harga Pakan (HPP Otomatis)</div>
+                                <div>Mengikuti rata-rata beli di Gudang Pakan: <strong class="text-slate-900 dark:text-white">Rp {{ number_format($autoFeedPrice ?? 9000, 0, ',', '.') }}/kg</strong></div>
                             </div>
                         </div>
 

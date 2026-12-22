@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Coop;
+use App\Models\FeedInventory;
 use App\Models\Flock;
 use App\Models\SystemSetting;
 use Carbon\Carbon;
@@ -159,6 +160,45 @@ class FlockMetricsService
             'days_remaining' => $daysRemaining,
             'label' => $label,
         ];
+    }
+
+    /**
+     * Calculate weighted average feed purchase price (Rp/kg) from priced stock-in transactions
+     * up to an optional cutoff date, falling back to SystemSetting feed_price.
+     */
+    public static function getWeightedAverageFeedPrice(?string $asOfDate = null): float
+    {
+        $query = FeedInventory::where('transaction_type', 'in')
+            ->where('quantity_kg', '>', 0)
+            ->whereNotNull('price_per_kg')
+            ->where('price_per_kg', '>', 0);
+
+        if (!empty($asOfDate)) {
+            $query->whereDate('transaction_date', '<=', $asOfDate);
+        }
+
+        $row = $query->selectRaw('SUM(quantity_kg * price_per_kg) as total_cost, SUM(quantity_kg) as total_qty')->first();
+        $totalQty = (float) ($row->total_qty ?? 0);
+
+        if ($totalQty > 0) {
+            return round((float) $row->total_cost / $totalQty, 2);
+        }
+
+        // If no purchases exist before cutoff date, fall back to all priced purchases before SystemSetting.
+        if (!empty($asOfDate)) {
+            $fallbackRow = FeedInventory::where('transaction_type', 'in')
+                ->where('quantity_kg', '>', 0)
+                ->whereNotNull('price_per_kg')
+                ->where('price_per_kg', '>', 0)
+                ->selectRaw('SUM(quantity_kg * price_per_kg) as total_cost, SUM(quantity_kg) as total_qty')
+                ->first();
+            $fallbackQty = (float) ($fallbackRow->total_qty ?? 0);
+            if ($fallbackQty > 0) {
+                return round((float) $fallbackRow->total_cost / $fallbackQty, 2);
+            }
+        }
+
+        return (float) (SystemSetting::where('key', 'feed_price')->value('value') ?? 9000);
     }
 
     /**
