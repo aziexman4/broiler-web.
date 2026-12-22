@@ -292,6 +292,28 @@ class HarvestController extends Controller
     }
 
     /**
+     * Find the CashFlow record linked to a harvest receipt.
+     */
+    private function findLinkedCashFlow(Flock $flock, Harvest $harvest): ?CashFlow
+    {
+        if (!empty($harvest->receipt_number)) {
+            $byReceipt = CashFlow::where('type', 'in')
+                ->where('description', 'like', "% - {$harvest->receipt_number}")
+                ->latest('id')
+                ->first();
+            if ($byReceipt) {
+                return $byReceipt;
+            }
+        }
+
+        return CashFlow::where('type', 'in')
+            ->whereDate('transaction_date', $harvest->harvest_date)
+            ->where('description', 'like', "%{$flock->name} ({$harvest->buyer_name})%")
+            ->latest('id')
+            ->first();
+    }
+
+    /**
      * Display printable harvest receipt (Nota Panen) with per-sack weighing breakdown.
      */
     public function receipt(Flock $flock, Harvest $harvest)
@@ -303,6 +325,225 @@ class HarvestController extends Controller
         $harvest->load('weighings');
 
         return view('harvests.receipt', compact('flock', 'harvest'));
+    }
+
+    /**
+     * Show the form for editing an existing harvest receipt (only while flock is active).
+     */
+    public function edit(Flock $flock, Harvest $harvest)
+    {
+        $this->authorizeActiveHarvest($flock);
+        abort_if($harvest->flock_id !== $flock->id, 404);
+
+        $harvest->load('weighings');
+
+        $totalMortality = $flock->dailyRecords()->sum('mortality');
+        $totalCulling = $flock->dailyRecords()->sum('culling');
+        $otherHarvested = (int) $flock->harvests()->where('id', '!=', $harvest->id)->sum('total_chickens_sold');
+        $maxAvailable = max(0, $flock->initial_population - $totalMortality - $totalCulling - $otherHarvested);
+
+        $recentBuyers = Harvest::query()
+            ->whereNotNull('buyer_name')
+            ->where('buyer_name', '!=', 'Auto-Harvest (Proyeksi Otomatis)')
+            ->orderByDesc('harvest_date')
+            ->distinct()
+            ->limit(15)
+            ->pluck('buyer_name');
+
+        return view('harvests.edit', compact('flock', 'harvest', 'maxAvailable', 'otherHarvested', 'recentBuyers'));
+    }
+
+    /**
+     * Update an existing harvest receipt, sync per-sack weighings, and update CashFlow atomically.
+     */
+    public function update(Request $request, Flock $flock, Harvest $harvest)
+    {
+        $this->authorizeActiveHarvest($flock);
+        abort_if($harvest->flock_id !== $flock->id, 404);
+
+        $totalMortality = $flock->dailyRecords()->sum('mortality');
+        $totalCulling = $flock->dailyRecords()->sum('culling');
+        $otherHarvested = (int) $flock->harvests()->where('id', '!=', $harvest->id)->sum('total_chickens_sold');
+        $availableChickens = max(0, $flock->initial_population - $totalMortality - $totalCulling - $otherHarvested);
+
+        $weighingsInput = collect($request->input('weighings', []))
+            ->filter(fn ($row) => is_array($row) && ($row['weight_kg'] ?? '') !== '' && $row['weight_kg'] !== null)
+            ->values()
+            ->all();
+
+        $request->merge(['weighings' => $weighingsInput]);
+
+        $validated = $request->validate([
+            'receipt_number' => 'nullable|string|max:100',
+            'harvest_date' => 'required|date',
+            'chickens_sold' => ['nullable', 'integer', 'min:1', 'max:' . max(1, $availableChickens)],
+            'total_weight_kg' => [empty($weighingsInput) ? 'required' : 'nullable', 'numeric', 'min:0.01'],
+            'chicken_price_per_kg' => 'required|numeric|min:0',
+            'feed_price_per_kg' => 'required|numeric|min:0',
+            'buyer_name' => 'required|string|max:255',
+            'notes' => 'nullable|string|max:1000',
+            'close_flock' => 'nullable|boolean',
+            'weighings' => 'nullable|array',
+            'weighings.*.chicken_count' => 'required_with:weighings|integer|min:1|max:500',
+            'weighings.*.weight_kg' => 'required_with:weighings|numeric|min:0.01|max:5000',
+        ]);
+
+        if (!empty($weighingsInput)) {
+            $totalChickensSold = (int) collect($validated['weighings'])->sum('chicken_count');
+            $totalWeightKg = round((float) collect($validated['weighings'])->sum('weight_kg'), 2);
+
+            if ($availableChickens > 0 && $totalChickensSold > $availableChickens) {
+                return back()
+                    ->withInput()
+                    ->withErrors([
+                        'weighings' => "Total ayam dari rincian karung ({$totalChickensSold} ekor) melebihi sisa ayam tersedia di kandang ({$availableChickens} ekor).",
+                    ]);
+            }
+        } else {
+            $totalChickensSold = isset($validated['chickens_sold']) && $validated['chickens_sold'] !== null
+                ? (int) $validated['chickens_sold']
+                : (int) $harvest->total_chickens_sold;
+            $totalWeightKg = (float) $validated['total_weight_kg'];
+        }
+
+        $shouldCloseFlock = $request->boolean('close_flock');
+
+        DB::transaction(function () use ($flock, $harvest, $validated, $totalChickensSold, $totalWeightKg, $shouldCloseFlock) {
+            $linkedCashFlow = $this->findLinkedCashFlow($flock, $harvest);
+
+            $totalFeedConsumed = (float) $flock->dailyRecords()
+                ->sum(DB::raw('feed_pre_starter_kg + feed_starter_kg + feed_finisher_kg'));
+            $cumulativeFeedCost = $totalFeedConsumed * (float) $validated['feed_price_per_kg'];
+            $priorFeedCost = (float) $flock->harvests()->where('id', '!=', $harvest->id)->sum('total_feed_cost');
+            $priorChickensSold = (int) $flock->harvests()->where('id', '!=', $harvest->id)->sum('total_chickens_sold');
+
+            $docPrice = (float) (SystemSetting::where('key', 'doc_price')->value('value') ?? 8000);
+            $fullDocCost = $flock->initial_population * $docPrice;
+            $priorDocAllocated = $flock->initial_population > 0
+                ? round($fullDocCost * min(1, $priorChickensSold / $flock->initial_population), 2)
+                : 0.0;
+
+            if ($shouldCloseFlock) {
+                $totalFeedCost = max(0.0, $cumulativeFeedCost - $priorFeedCost);
+                $allocatedDocCost = max(0.0, $fullDocCost - $priorDocAllocated);
+            } else {
+                $shareRatio = $flock->initial_population > 0
+                    ? min(1.0, $totalChickensSold / $flock->initial_population)
+                    : 1.0;
+                $totalFeedCost = round(max(0.0, $cumulativeFeedCost - $priorFeedCost) * $shareRatio, 2);
+                $allocatedDocCost = round($fullDocCost * $shareRatio, 2);
+            }
+
+            $grossRevenue = $totalWeightKg * (float) $validated['chicken_price_per_kg'];
+            $netProfit = $grossRevenue - $totalFeedCost - $allocatedDocCost;
+            $receiptNumber = !empty($validated['receipt_number'])
+                ? $validated['receipt_number']
+                : ($harvest->receipt_number ?: $this->generateReceiptNumber($validated['harvest_date']));
+
+            $harvest->update([
+                'receipt_number' => $receiptNumber,
+                'harvest_date' => $validated['harvest_date'],
+                'total_chickens_sold' => $totalChickensSold,
+                'total_weight_kg' => $totalWeightKg,
+                'buyer_name' => $validated['buyer_name'],
+                'notes' => $validated['notes'] ?? null,
+                'chicken_price_per_kg' => (float) $validated['chicken_price_per_kg'],
+                'feed_price_per_kg' => (float) $validated['feed_price_per_kg'],
+                'total_feed_cost' => $totalFeedCost,
+                'gross_revenue' => $grossRevenue,
+                'net_profit' => $netProfit,
+                'revenue' => $grossRevenue,
+            ]);
+
+            $harvest->weighings()->delete();
+            if (!empty($validated['weighings'])) {
+                $sackNumber = 1;
+                foreach ($validated['weighings'] as $row) {
+                    $harvest->weighings()->create([
+                        'sack_number' => $sackNumber++,
+                        'chicken_count' => (int) $row['chicken_count'],
+                        'weight_kg' => round((float) $row['weight_kg'], 2),
+                    ]);
+                }
+            }
+
+            $labelPrefix = $shouldCloseFlock ? 'Pendapatan Panen' : 'Pendapatan Panen Penjarangan';
+            $cashFlowData = [
+                'transaction_date' => $validated['harvest_date'],
+                'description' => "{$labelPrefix} {$flock->name} ({$validated['buyer_name']}) - {$receiptNumber}",
+                'type' => 'in',
+                'amount' => (int) round($grossRevenue),
+            ];
+
+            if ($grossRevenue > 0) {
+                if ($linkedCashFlow) {
+                    $linkedCashFlow->update($cashFlowData);
+                } else {
+                    CashFlow::create($cashFlowData);
+                }
+            } elseif ($linkedCashFlow) {
+                $linkedCashFlow->delete();
+            }
+
+            if ($shouldCloseFlock) {
+                $flock->update([
+                    'status' => 'closed',
+                    'closed_at' => $validated['harvest_date'],
+                ]);
+            }
+        });
+
+        $msg = $shouldCloseFlock
+            ? "Nota panen ({$harvest->receipt_number}) diperbarui & siklus kandang ditutup."
+            : "Nota panen ({$harvest->receipt_number}) berhasil diperbarui & disinkronkan ke Arus Kas.";
+
+        return redirect()->route('harvests.receipt', [$flock, $harvest])->with('success', $msg);
+    }
+
+    /**
+     * Delete a harvest receipt and its linked CashFlow entry (only while flock is active).
+     */
+    public function destroy(Flock $flock, Harvest $harvest)
+    {
+        $this->authorizeActiveHarvest($flock);
+        abort_if($harvest->flock_id !== $flock->id, 404);
+
+        $receiptLabel = $harvest->receipt_number ?? ('#' . $harvest->id);
+
+        DB::transaction(function () use ($flock, $harvest) {
+            $linkedCashFlow = $this->findLinkedCashFlow($flock, $harvest);
+            if ($linkedCashFlow) {
+                $linkedCashFlow->delete();
+            }
+
+            $harvest->delete();
+        });
+
+        return redirect()->route('flocks.show', $flock)
+            ->with('success', "Nota panen ({$receiptLabel}) berhasil dihapus dan Arus Kas telah disesuaikan.");
+    }
+
+    /**
+     * Close an active flock cycle manually after partial broker harvests are complete.
+     */
+    public function closeFlock(Flock $flock)
+    {
+        $this->authorizeActiveHarvest($flock);
+
+        if (!$flock->harvests()->exists()) {
+            return redirect()->route('flocks.show', $flock)
+                ->with('error', 'Siklus belum dapat ditutup karena belum ada nota panen.');
+        }
+
+        $latestDate = $flock->harvests()->max('harvest_date') ?? now()->format('Y-m-d');
+
+        $flock->update([
+            'status' => 'closed',
+            'closed_at' => $latestDate,
+        ]);
+
+        return redirect()->route('flocks.show', $flock)
+            ->with('success', "Siklus {$flock->name} berhasil ditutup buku.");
     }
 
     /**

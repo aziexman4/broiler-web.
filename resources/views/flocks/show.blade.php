@@ -590,10 +590,24 @@
                                 </p>
                             </div>
                             @if(Auth::user()->isOwner() && $flock->status === 'active')
-                            <a href="{{ route('harvests.create', $flock) }}" class="inline-flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-emerald-500 to-green-600 text-white rounded-lg text-xs font-bold hover:from-emerald-600 hover:to-green-700 shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300">
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-                                + Catat Panen / Nota
-                            </a>
+                            <div class="flex flex-wrap items-center gap-2">
+                                @if($harvests->isNotEmpty())
+                                <form action="{{ route('harvests.close', $flock) }}" method="POST" class="inline"
+                                      data-confirm-title="Tutup Buku Siklus Ini?"
+                                      data-confirm-message="Setelah ditutup, siklus ini tidak dapat ditambah recording harian atau nota panen baru. Pastikan semua broker sudah selesai mencatat nota."
+                                      data-confirm-button="Ya, Tutup Buku"
+                                      data-confirm-tone="rose">
+                                    @csrf
+                                    <button type="submit" class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white rounded-lg text-xs font-bold shadow-sm transition">
+                                        🔒 Tutup Buku Siklus
+                                    </button>
+                                </form>
+                                @endif
+                                <a href="{{ route('harvests.create', $flock) }}" class="inline-flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-emerald-500 to-green-600 text-white rounded-lg text-xs font-bold hover:from-emerald-600 hover:to-green-700 shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                                    + Catat Panen / Nota
+                                </a>
+                            </div>
                             @endif
                         </div>
 
@@ -635,9 +649,27 @@
                                         <td class="py-3 px-4 font-medium text-indigo-600 dark:text-indigo-400 whitespace-nowrap">Rp {{ number_format($harvest->gross_revenue, 0, ',', '.') }}</td>
                                         <td class="py-3 px-4 text-right font-extrabold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">Rp {{ number_format($harvest->net_profit, 0, ',', '.') }}</td>
                                         <td class="py-3 px-4 text-center whitespace-nowrap">
-                                            <a href="{{ route('harvests.receipt', [$flock, $harvest]) }}" class="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 transition">
-                                                Lihat Nota
-                                            </a>
+                                            <div class="inline-flex items-center gap-1.5">
+                                                <a href="{{ route('harvests.receipt', [$flock, $harvest]) }}" class="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 transition">
+                                                    Nota
+                                                </a>
+                                                @if($flock->status === 'active')
+                                                    <a href="{{ route('harvests.edit', [$flock, $harvest]) }}" class="inline-flex items-center px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-900/30 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-xs font-semibold text-amber-700 dark:text-amber-300 transition">
+                                                        Edit
+                                                    </a>
+                                                    <form action="{{ route('harvests.destroy', [$flock, $harvest]) }}" method="POST" class="inline"
+                                                          data-confirm-title="Hapus Nota Panen?"
+                                                          data-confirm-message="Nota {{ $harvest->receipt_number ?? ('#' . $harvest->id) }} dan transaksi terkait di Arus Kas akan dihapus permanen."
+                                                          data-confirm-button="Ya, Hapus"
+                                                          data-confirm-tone="rose">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit" class="inline-flex items-center px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-900/30 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-xs font-semibold text-rose-700 dark:text-rose-300 transition">
+                                                            Hapus
+                                                        </button>
+                                                    </form>
+                                                @endif
+                                            </div>
                                         </td>
                                         @endcan
                                     </tr>

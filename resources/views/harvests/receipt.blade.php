@@ -11,6 +11,9 @@
             </div>
             <div class="flex items-center gap-3">
                 @if($flock->status === 'active')
+                    <a href="{{ route('harvests.edit', [$flock, $harvest]) }}" class="px-3 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition">
+                        Edit Nota
+                    </a>
                     <a href="{{ route('harvests.create', $flock) }}" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">
                         + Nota Broker Berikutnya
                     </a>
