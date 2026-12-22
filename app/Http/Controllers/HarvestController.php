@@ -776,4 +776,89 @@ class HarvestController extends Controller
 
         return view('reports.harvest-preview', $viewData);
     }
+
+    /**
+     * Print or download PDF Report Nota Panen (individual receipt, per-broker combined, or all-brokers combined).
+     */
+    public function receiptReport(Request $request, Flock $flock)
+    {
+        Gate::authorize('manage-enterprise');
+        Gate::authorize('view', $flock);
+
+        $flock->load(['coop', 'worker']);
+
+        $query = $flock->harvests()
+            ->with('weighings')
+            ->orderBy('harvest_date')
+            ->orderBy('id');
+
+        $selectedBuyer = $request->query('buyer');
+        $selectedHarvestId = $request->query('harvest_id');
+        $mode = 'combined_all';
+
+        if (!empty($selectedHarvestId)) {
+            $query->where('id', (int) $selectedHarvestId);
+            $mode = 'single';
+        } elseif (!empty($selectedBuyer)) {
+            $query->where('buyer_name', $selectedBuyer);
+            $mode = 'combined_broker';
+        }
+
+        $harvests = $query->get();
+        abort_if($harvests->isEmpty() && $mode === 'single', 404);
+
+        $totalSacks = (int) $harvests->sum(fn ($h) => $h->weighings->count());
+        $totalChickens = (int) $harvests->sum('total_chickens_sold');
+        $totalWeightKg = round((float) $harvests->sum('total_weight_kg'), 2);
+        $totalGross = round((float) $harvests->sum(fn ($h) => $h->gross_revenue > 0 ? $h->gross_revenue : $h->revenue), 2);
+        $totalPaid = round((float) $harvests->sum('paid_amount'), 2);
+        $totalUnpaid = round(max(0.0, $totalGross - $totalPaid), 2);
+
+        $firstHarvest = $harvests->first();
+        $reportTitle = match ($mode) {
+            'single' => 'NOTA TIMBANGAN PANEN — ' . ($firstHarvest->receipt_number ?? ('#' . $firstHarvest->id)),
+            'combined_broker' => 'REKAP GABUNGAN NOTA PANEN — ' . $selectedBuyer,
+            default => 'REKAP GABUNGAN NOTA PANEN — ' . $flock->name,
+        };
+
+        $downloadParams = array_filter([
+            'flock' => $flock,
+            'buyer' => $selectedBuyer,
+            'harvest_id' => $selectedHarvestId,
+            'download' => 1,
+        ], fn ($v) => $v !== null && $v !== '');
+
+        $pdfDownloadUrl = route('reports.harvest-receipts', $downloadParams);
+
+        $viewData = compact(
+            'flock',
+            'harvests',
+            'mode',
+            'selectedBuyer',
+            'selectedHarvestId',
+            'reportTitle',
+            'pdfDownloadUrl',
+            'totalSacks',
+            'totalChickens',
+            'totalWeightKg',
+            'totalGross',
+            'totalPaid',
+            'totalUnpaid'
+        );
+
+        if ($request->boolean('download')) {
+            $slug = match ($mode) {
+                'single' => Str::slug($firstHarvest->receipt_number ?? ('nota-' . $firstHarvest->id)),
+                'combined_broker' => 'broker-' . Str::slug($selectedBuyer),
+                default => 'semua-broker-' . Str::slug($flock->name),
+            };
+            $filename = "nota_panen_{$slug}_" . date('Y-m-d') . '.pdf';
+
+            return \Barryvdh\DomPDF\Facade\Pdf::loadView('reports.harvest-receipts-preview', $viewData + ['isPdf' => true])
+                ->setPaper('a4', 'portrait')
+                ->download($filename);
+        }
+
+        return view('reports.harvest-receipts-preview', $viewData);
+    }
 }
