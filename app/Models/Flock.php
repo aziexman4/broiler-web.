@@ -26,6 +26,8 @@ class Flock extends Model
         'initial_population',
         'status',
         'closed_at',
+        'closing_discrepancy',
+        'closing_notes',
         'worker_id',
         'stock_pre_starter_kg',
         'stock_starter_kg',
@@ -43,6 +45,7 @@ class Flock extends Model
             'start_date' => 'date',
             'closed_at' => 'datetime',
             'initial_population' => 'integer',
+            'closing_discrepancy' => 'integer',
         ];
     }
 

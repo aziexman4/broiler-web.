@@ -31,6 +31,9 @@ class Harvest extends Model
         'gross_revenue',
         'net_profit',
         'revenue',
+        'payment_status',
+        'paid_amount',
+        'paid_at',
     ];
 
     /**
@@ -50,7 +53,31 @@ class Harvest extends Model
             'gross_revenue' => 'decimal:2',
             'net_profit' => 'decimal:2',
             'revenue' => 'decimal:2',
+            'paid_amount' => 'decimal:2',
+            'paid_at' => 'date',
         ];
+    }
+
+    /**
+     * Remaining unpaid balance on this harvest receipt.
+     */
+    public function getRemainingAmountAttribute(): float
+    {
+        $total = (float) ($this->gross_revenue > 0 ? $this->gross_revenue : $this->revenue);
+
+        return round(max(0.0, $total - (float) $this->paid_amount), 2);
+    }
+
+    /**
+     * Human-readable Indonesian payment status label.
+     */
+    public function getPaymentLabelAttribute(): string
+    {
+        return match ($this->payment_status) {
+            'partial' => 'DP / Sebagian',
+            'unpaid' => 'Tempo',
+            default => 'Lunas',
+        };
     }
 
     /**

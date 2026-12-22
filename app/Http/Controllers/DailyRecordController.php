@@ -52,13 +52,14 @@ class DailyRecordController extends Controller
         $otherDepletion = (int) $flock->dailyRecords()
             ->when($existingRecord, fn ($q) => $q->where('id', '!=', $existingRecord->id))
             ->sum(DB::raw('mortality + culling'));
+        $alreadyHarvested = (int) $flock->harvests()->sum('total_chickens_sold');
 
-        $remainingAlive = max(0, $flock->initial_population - $otherDepletion);
+        $remainingAlive = max(0, $flock->initial_population - $otherDepletion - $alreadyHarvested);
         $requestedDepletion = (int) $validated['mortality'] + (int) $validated['culling'];
 
         if ($requestedDepletion > $remainingAlive) {
             throw ValidationException::withMessages([
-                'mortality' => "Jumlah mati + afkir ({$requestedDepletion} ekor) melebihi sisa populasi hidup ({$remainingAlive} ekor).",
+                'mortality' => "Jumlah mati + afkir ({$requestedDepletion} ekor) melebihi sisa ayam di kandang ({$remainingAlive} ekor).",
             ]);
         }
 
@@ -74,7 +75,10 @@ class DailyRecordController extends Controller
             ->when($existingRecord, fn ($q) => $q->where('id', '!=', $existingRecord->id))
             ->whereDate('record_date', $existingRecord ? '<=' : '<', $validated['record_date'])
             ->sum(DB::raw('mortality + culling'));
-        $livePopulationForFeed = max(1, $flock->initial_population - $priorDepletion);
+        $priorHarvested = (int) $flock->harvests()
+            ->whereDate('harvest_date', '<=', $validated['record_date'])
+            ->sum('total_chickens_sold');
+        $livePopulationForFeed = max(1, $flock->initial_population - $priorDepletion - $priorHarvested);
         $maxFeedKgAllowed = ($livePopulationForFeed * $maxGramPerBird) / 1000;
 
         if ($totalInputFeedKg > $maxFeedKgAllowed) {

@@ -402,7 +402,87 @@
                             </table>
                         </div>
                         @endif
+
+                        @can('manage-enterprise')
+                        @if(isset($brokerSummary) && $brokerSummary->count() > 0)
+                        <div class="mt-6 pt-5 border-t border-slate-200 dark:border-slate-700">
+                            <h4 class="text-sm font-bold text-slate-800 dark:text-slate-100 mb-3">Rekap per Broker</h4>
+                            <div class="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+                                <table class="w-full text-left border-collapse text-xs">
+                                    <thead class="bg-slate-50 dark:bg-slate-700/60 text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                                        <tr>
+                                            <th class="py-2.5 px-4">Broker / Pembeli</th>
+                                            <th class="py-2.5 px-4 text-center">Nota</th>
+                                            <th class="py-2.5 px-4 text-right">Total Ekor</th>
+                                            <th class="py-2.5 px-4 text-right">Total Berat</th>
+                                            <th class="py-2.5 px-4 text-right">Total Tagihan</th>
+                                            <th class="py-2.5 px-4 text-right">Sisa Piutang</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100 dark:divide-slate-700/60">
+                                        @foreach($brokerSummary as $broker)
+                                        <tr>
+                                            <td class="py-2.5 px-4 font-semibold text-slate-800 dark:text-slate-100">{{ $broker['buyer_name'] }}</td>
+                                            <td class="py-2.5 px-4 text-center">{{ $broker['receipts_count'] }}</td>
+                                            <td class="py-2.5 px-4 text-right tabular-nums">{{ number_format($broker['total_chickens']) }} ekor</td>
+                                            <td class="py-2.5 px-4 text-right tabular-nums">{{ number_format($broker['total_weight_kg'], 2) }} kg</td>
+                                            <td class="py-2.5 px-4 text-right tabular-nums font-semibold">Rp {{ number_format($broker['gross_revenue'], 0, ',', '.') }}</td>
+                                            <td class="py-2.5 px-4 text-right tabular-nums font-bold {{ $broker['unpaid_amount'] > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400' }}">
+                                                {{ $broker['unpaid_amount'] > 0 ? 'Rp ' . number_format($broker['unpaid_amount'], 0, ',', '.') : 'Lunas' }}
+                                            </td>
+                                        </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        @endif
+                        @endcan
                     </div>
+
+                    <!-- Modal Tutup Buku & Rekonsiliasi -->
+                    @if(Auth::user()->isOwner() && $flock->status === 'active' && $harvests->isNotEmpty())
+                    <div x-show="closeModalOpen" x-cloak style="display:none" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+                        <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" @click="closeModalOpen = false"></div>
+                        <div class="relative bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 w-full max-w-md p-6 space-y-4">
+                            <div>
+                                <h3 class="text-lg font-bold text-slate-900 dark:text-white">Tutup Buku &amp; Rekonsiliasi Siklus</h3>
+                                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Pastikan seluruh broker sudah selesai mengambil ayam dan seluruh nota sudah tercatat.</p>
+                            </div>
+
+                            <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
+                                <div class="flex justify-between"><span>Populasi Awal</span><span class="font-semibold">{{ number_format($flock->initial_population) }} ekor</span></div>
+                                <div class="flex justify-between"><span>Mati + Afkir</span><span class="font-semibold text-rose-600">-{{ number_format($totalMortality + $totalCulling) }} ekor</span></div>
+                                <div class="flex justify-between"><span>Total Terjual ({{ $harvests->count() }} Nota)</span><span class="font-semibold text-emerald-600">-{{ number_format($totalHarvestSold) }} ekor</span></div>
+                                <div class="flex justify-between pt-1.5 border-t border-slate-200 dark:border-slate-700 font-bold text-sm">
+                                    <span>Sisa Catatan (Selisih / DOA)</span>
+                                    <span class="{{ max(0, $livePopulation - $totalHarvestSold) > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400' }}">
+                                        {{ number_format(max(0, $livePopulation - $totalHarvestSold)) }} ekor
+                                    </span>
+                                </div>
+                            </div>
+
+                            <form action="{{ route('harvests.close', $flock) }}" method="POST" class="space-y-4">
+                                @csrf
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                        Catatan Tutup Buku / Selisih Ekor (Opsional)
+                                    </label>
+                                    <textarea name="closing_notes" rows="2" placeholder="Contoh: Selisih 4 ekor mati saat tangkap (DOA) & 2 ekor salah hitung awal."
+                                        class="w-full rounded-xl border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 text-xs focus:border-indigo-500 focus:ring-indigo-500"></textarea>
+                                </div>
+                                <div class="flex justify-end gap-2">
+                                    <button type="button" @click="closeModalOpen = false" class="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
+                                        Batal
+                                    </button>
+                                    <button type="submit" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition">
+                                        Ya, Tutup Buku Sekarang
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                    @endif
                 </div>
 
                 <!-- 3-Step Feed Logistics (Supply Chain) -->
@@ -573,11 +653,92 @@
                             </table>
                         </div>
                         @endif
+
+                        @can('manage-enterprise')
+                        @if(isset($brokerSummary) && $brokerSummary->count() > 0)
+                        <div class="mt-6 pt-5 border-t border-slate-200 dark:border-slate-700">
+                            <h4 class="text-sm font-bold text-slate-800 dark:text-slate-100 mb-3">Rekap per Broker</h4>
+                            <div class="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+                                <table class="w-full text-left border-collapse text-xs">
+                                    <thead class="bg-slate-50 dark:bg-slate-700/60 text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                                        <tr>
+                                            <th class="py-2.5 px-4">Broker / Pembeli</th>
+                                            <th class="py-2.5 px-4 text-center">Nota</th>
+                                            <th class="py-2.5 px-4 text-right">Total Ekor</th>
+                                            <th class="py-2.5 px-4 text-right">Total Berat</th>
+                                            <th class="py-2.5 px-4 text-right">Total Tagihan</th>
+                                            <th class="py-2.5 px-4 text-right">Sisa Piutang</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100 dark:divide-slate-700/60">
+                                        @foreach($brokerSummary as $broker)
+                                        <tr>
+                                            <td class="py-2.5 px-4 font-semibold text-slate-800 dark:text-slate-100">{{ $broker['buyer_name'] }}</td>
+                                            <td class="py-2.5 px-4 text-center">{{ $broker['receipts_count'] }}</td>
+                                            <td class="py-2.5 px-4 text-right tabular-nums">{{ number_format($broker['total_chickens']) }} ekor</td>
+                                            <td class="py-2.5 px-4 text-right tabular-nums">{{ number_format($broker['total_weight_kg'], 2) }} kg</td>
+                                            <td class="py-2.5 px-4 text-right tabular-nums font-semibold">Rp {{ number_format($broker['gross_revenue'], 0, ',', '.') }}</td>
+                                            <td class="py-2.5 px-4 text-right tabular-nums font-bold {{ $broker['unpaid_amount'] > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400' }}">
+                                                {{ $broker['unpaid_amount'] > 0 ? 'Rp ' . number_format($broker['unpaid_amount'], 0, ',', '.') : 'Lunas' }}
+                                            </td>
+                                        </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        @endif
+                        @endcan
                     </div>
+
+                    <!-- Modal Tutup Buku & Rekonsiliasi -->
+                    @if(Auth::user()->isOwner() && $flock->status === 'active' && $harvests->isNotEmpty())
+                    <div x-show="closeModalOpen" x-cloak style="display:none" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+                        <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" @click="closeModalOpen = false"></div>
+                        <div class="relative bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 w-full max-w-md p-6 space-y-4">
+                            <div>
+                                <h3 class="text-lg font-bold text-slate-900 dark:text-white">Tutup Buku &amp; Rekonsiliasi Siklus</h3>
+                                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Pastikan seluruh broker sudah selesai mengambil ayam dan seluruh nota sudah tercatat.</p>
+                            </div>
+
+                            <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
+                                <div class="flex justify-between"><span>Populasi Awal</span><span class="font-semibold">{{ number_format($flock->initial_population) }} ekor</span></div>
+                                <div class="flex justify-between"><span>Mati + Afkir</span><span class="font-semibold text-rose-600">-{{ number_format($totalMortality + $totalCulling) }} ekor</span></div>
+                                <div class="flex justify-between"><span>Total Terjual ({{ $harvests->count() }} Nota)</span><span class="font-semibold text-emerald-600">-{{ number_format($totalHarvestSold) }} ekor</span></div>
+                                <div class="flex justify-between pt-1.5 border-t border-slate-200 dark:border-slate-700 font-bold text-sm">
+                                    <span>Sisa Catatan (Selisih / DOA)</span>
+                                    <span class="{{ max(0, $livePopulation - $totalHarvestSold) > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400' }}">
+                                        {{ number_format(max(0, $livePopulation - $totalHarvestSold)) }} ekor
+                                    </span>
+                                </div>
+                            </div>
+
+                            <form action="{{ route('harvests.close', $flock) }}" method="POST" class="space-y-4">
+                                @csrf
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                        Catatan Tutup Buku / Selisih Ekor (Opsional)
+                                    </label>
+                                    <textarea name="closing_notes" rows="2" placeholder="Contoh: Selisih 4 ekor mati saat tangkap (DOA) & 2 ekor salah hitung awal."
+                                        class="w-full rounded-xl border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 text-xs focus:border-indigo-500 focus:ring-indigo-500"></textarea>
+                                </div>
+                                <div class="flex justify-end gap-2">
+                                    <button type="button" @click="closeModalOpen = false" class="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
+                                        Batal
+                                    </button>
+                                    <button type="submit" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition">
+                                        Ya, Tutup Buku Sekarang
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                    @endif
                 </div>
 
                 <!-- Harvest Data Table Section -->
-                <div class="bg-white dark:bg-slate-800 overflow-hidden shadow-md sm:rounded-xl border border-slate-200/80 dark:border-slate-700 transition-colors">
+                <div class="bg-white dark:bg-slate-800 overflow-hidden shadow-md sm:rounded-xl border border-slate-200/80 dark:border-slate-700 transition-colors"
+                     x-data="{ closeModalOpen: false }">
                     <div class="p-6 text-slate-900 dark:text-slate-100">
                         <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
                             <div>
@@ -586,22 +747,29 @@
                                     Catatan setiap nota panen per broker (timbang per karung)
                                     @if($flock->status === 'active')
                                         &middot; <strong class="text-emerald-600 dark:text-emerald-400">Sisa belum dipanen: {{ number_format(max(0, $livePopulation - $totalHarvestSold)) }} ekor</strong>
+                                    @elseif(($flock->closing_discrepancy ?? 0) > 0 || !empty($flock->closing_notes))
+                                        &middot; <span class="text-amber-600 dark:text-amber-400 font-semibold">Selisih/DOA tutup buku: {{ number_format($flock->closing_discrepancy ?? 0) }} ekor</span>
                                     @endif
                                 </p>
+                                @can('manage-enterprise')
+                                    @if(($totalUnpaidAmount ?? 0) > 0)
+                                        <p class="text-xs font-semibold text-rose-600 dark:text-rose-400 mt-1">
+                                            Piutang broker belum lunas: Rp {{ number_format($totalUnpaidAmount, 0, ',', '.') }}
+                                        </p>
+                                    @endif
+                                @endcan
+                                @if($flock->status === 'closed' && !empty($flock->closing_notes))
+                                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 italic">
+                                        Catatan tutup buku: {{ $flock->closing_notes }}
+                                    </p>
+                                @endif
                             </div>
                             @if(Auth::user()->isOwner() && $flock->status === 'active')
                             <div class="flex flex-wrap items-center gap-2">
                                 @if($harvests->isNotEmpty())
-                                <form action="{{ route('harvests.close', $flock) }}" method="POST" class="inline"
-                                      data-confirm-title="Tutup Buku Siklus Ini?"
-                                      data-confirm-message="Setelah ditutup, siklus ini tidak dapat ditambah recording harian atau nota panen baru. Pastikan semua broker sudah selesai mencatat nota."
-                                      data-confirm-button="Ya, Tutup Buku"
-                                      data-confirm-tone="rose">
-                                    @csrf
-                                    <button type="submit" class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white rounded-lg text-xs font-bold shadow-sm transition">
-                                        🔒 Tutup Buku Siklus
-                                    </button>
-                                </form>
+                                <button type="button" @click="closeModalOpen = true" class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white rounded-lg text-xs font-bold shadow-sm transition">
+                                    🔒 Tutup Buku Siklus
+                                </button>
                                 @endif
                                 <a href="{{ route('harvests.create', $flock) }}" class="inline-flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-emerald-500 to-green-600 text-white rounded-lg text-xs font-bold hover:from-emerald-600 hover:to-green-700 shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300">
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
@@ -627,6 +795,7 @@
                                         <th class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-600 py-3 px-4">Nama Broker</th>
                                         @can('manage-enterprise')
                                         <th class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-600 py-3 px-4">Pendapatan Kotor</th>
+                                        <th class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-600 py-3 px-4 text-center">Bayar</th>
                                         <th class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-600 py-3 px-4 text-right">Laba Bersih</th>
                                         <th class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-600 py-3 px-4 text-center">Nota</th>
                                         @endcan
@@ -647,6 +816,15 @@
                                         <td class="py-3 px-4 text-slate-600 dark:text-slate-300">{{ $harvest->buyer_name }}</td>
                                         @can('manage-enterprise')
                                         <td class="py-3 px-4 font-medium text-indigo-600 dark:text-indigo-400 whitespace-nowrap">Rp {{ number_format($harvest->gross_revenue, 0, ',', '.') }}</td>
+                                        <td class="py-3 px-4 text-center whitespace-nowrap">
+                                            @if($harvest->payment_status === 'paid')
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">Lunas</span>
+                                            @elseif($harvest->payment_status === 'partial')
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300" title="Sisa Rp {{ number_format($harvest->remaining_amount, 0, ',', '.') }}">DP</span>
+                                            @else
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300">Tempo</span>
+                                            @endif
+                                        </td>
                                         <td class="py-3 px-4 text-right font-extrabold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">Rp {{ number_format($harvest->net_profit, 0, ',', '.') }}</td>
                                         <td class="py-3 px-4 text-center whitespace-nowrap">
                                             <div class="inline-flex items-center gap-1.5">
@@ -678,7 +856,87 @@
                             </table>
                         </div>
                         @endif
+
+                        @can('manage-enterprise')
+                        @if(isset($brokerSummary) && $brokerSummary->count() > 0)
+                        <div class="mt-6 pt-5 border-t border-slate-200 dark:border-slate-700">
+                            <h4 class="text-sm font-bold text-slate-800 dark:text-slate-100 mb-3">Rekap per Broker</h4>
+                            <div class="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+                                <table class="w-full text-left border-collapse text-xs">
+                                    <thead class="bg-slate-50 dark:bg-slate-700/60 text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                                        <tr>
+                                            <th class="py-2.5 px-4">Broker / Pembeli</th>
+                                            <th class="py-2.5 px-4 text-center">Nota</th>
+                                            <th class="py-2.5 px-4 text-right">Total Ekor</th>
+                                            <th class="py-2.5 px-4 text-right">Total Berat</th>
+                                            <th class="py-2.5 px-4 text-right">Total Tagihan</th>
+                                            <th class="py-2.5 px-4 text-right">Sisa Piutang</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100 dark:divide-slate-700/60">
+                                        @foreach($brokerSummary as $broker)
+                                        <tr>
+                                            <td class="py-2.5 px-4 font-semibold text-slate-800 dark:text-slate-100">{{ $broker['buyer_name'] }}</td>
+                                            <td class="py-2.5 px-4 text-center">{{ $broker['receipts_count'] }}</td>
+                                            <td class="py-2.5 px-4 text-right tabular-nums">{{ number_format($broker['total_chickens']) }} ekor</td>
+                                            <td class="py-2.5 px-4 text-right tabular-nums">{{ number_format($broker['total_weight_kg'], 2) }} kg</td>
+                                            <td class="py-2.5 px-4 text-right tabular-nums font-semibold">Rp {{ number_format($broker['gross_revenue'], 0, ',', '.') }}</td>
+                                            <td class="py-2.5 px-4 text-right tabular-nums font-bold {{ $broker['unpaid_amount'] > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400' }}">
+                                                {{ $broker['unpaid_amount'] > 0 ? 'Rp ' . number_format($broker['unpaid_amount'], 0, ',', '.') : 'Lunas' }}
+                                            </td>
+                                        </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        @endif
+                        @endcan
                     </div>
+
+                    <!-- Modal Tutup Buku & Rekonsiliasi -->
+                    @if(Auth::user()->isOwner() && $flock->status === 'active' && $harvests->isNotEmpty())
+                    <div x-show="closeModalOpen" x-cloak style="display:none" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+                        <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" @click="closeModalOpen = false"></div>
+                        <div class="relative bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 w-full max-w-md p-6 space-y-4">
+                            <div>
+                                <h3 class="text-lg font-bold text-slate-900 dark:text-white">Tutup Buku &amp; Rekonsiliasi Siklus</h3>
+                                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Pastikan seluruh broker sudah selesai mengambil ayam dan seluruh nota sudah tercatat.</p>
+                            </div>
+
+                            <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
+                                <div class="flex justify-between"><span>Populasi Awal</span><span class="font-semibold">{{ number_format($flock->initial_population) }} ekor</span></div>
+                                <div class="flex justify-between"><span>Mati + Afkir</span><span class="font-semibold text-rose-600">-{{ number_format($totalMortality + $totalCulling) }} ekor</span></div>
+                                <div class="flex justify-between"><span>Total Terjual ({{ $harvests->count() }} Nota)</span><span class="font-semibold text-emerald-600">-{{ number_format($totalHarvestSold) }} ekor</span></div>
+                                <div class="flex justify-between pt-1.5 border-t border-slate-200 dark:border-slate-700 font-bold text-sm">
+                                    <span>Sisa Catatan (Selisih / DOA)</span>
+                                    <span class="{{ max(0, $livePopulation - $totalHarvestSold) > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400' }}">
+                                        {{ number_format(max(0, $livePopulation - $totalHarvestSold)) }} ekor
+                                    </span>
+                                </div>
+                            </div>
+
+                            <form action="{{ route('harvests.close', $flock) }}" method="POST" class="space-y-4">
+                                @csrf
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                        Catatan Tutup Buku / Selisih Ekor (Opsional)
+                                    </label>
+                                    <textarea name="closing_notes" rows="2" placeholder="Contoh: Selisih 4 ekor mati saat tangkap (DOA) & 2 ekor salah hitung awal."
+                                        class="w-full rounded-xl border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 text-xs focus:border-indigo-500 focus:ring-indigo-500"></textarea>
+                                </div>
+                                <div class="flex justify-end gap-2">
+                                    <button type="button" @click="closeModalOpen = false" class="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
+                                        Batal
+                                    </button>
+                                    <button type="submit" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition">
+                                        Ya, Tutup Buku Sekarang
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                    @endif
                 </div>
 
             </div>

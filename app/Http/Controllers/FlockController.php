@@ -181,7 +181,25 @@ class FlockController extends Controller
         $totalHarvestGrossRevenue = $canManageEnterprise ? (float) $harvests->sum('gross_revenue') : 0.0;
         $totalHarvestFeedCost = $canManageEnterprise ? (float) $harvests->sum('total_feed_cost') : 0.0;
         $totalHarvestNetProfit = $canManageEnterprise ? (float) $harvests->sum('net_profit') : 0.0;
+        $totalHarvestPaidAmount = $canManageEnterprise ? (float) $harvests->sum('paid_amount') : 0.0;
+        $totalUnpaidAmount = $canManageEnterprise ? max(0.0, $totalHarvestGrossRevenue - $totalHarvestPaidAmount) : 0.0;
         $harvestBuyerCount = $harvests->pluck('buyer_name')->filter()->unique()->count();
+        $brokerSummary = $canManageEnterprise
+            ? $harvests->groupBy('buyer_name')->map(function ($rows, $buyerName) {
+                $gross = (float) $rows->sum('gross_revenue');
+                $paid = (float) $rows->sum('paid_amount');
+
+                return [
+                    'buyer_name' => $buyerName,
+                    'receipts_count' => $rows->count(),
+                    'total_chickens' => (int) $rows->sum('total_chickens_sold'),
+                    'total_weight_kg' => round((float) $rows->sum('total_weight_kg'), 2),
+                    'gross_revenue' => $gross,
+                    'paid_amount' => $paid,
+                    'unpaid_amount' => round(max(0.0, $gross - $paid), 2),
+                ];
+            })->sortByDesc('gross_revenue')->values()
+            : collect();
 
         if ($canManageEnterprise) {
             $totalCost = ($flock->initial_population * $docPrice) + ($totalFeedConsumed * $feedPrice);
@@ -207,7 +225,8 @@ class FlockController extends Controller
         return view('flocks.show', compact(
             'flock', 'dailyRecords', 'harvests', 'totalMortality', 'totalCulling', 
             'livePopulation', 'remainingPopulation', 'totalFeedConsumed', 'totalHarvestSold', 'totalHarvestWeight', 
-            'totalRevenue', 'totalHarvestGrossRevenue', 'totalHarvestFeedCost', 'totalHarvestNetProfit', 'harvestBuyerCount',
+            'totalRevenue', 'totalHarvestGrossRevenue', 'totalHarvestFeedCost', 'totalHarvestNetProfit',
+            'totalHarvestPaidAmount', 'totalUnpaidAmount', 'harvestBuyerCount', 'brokerSummary',
             'fcr', 'ip', 'livability', 'avgWeightKg', 'harvestAge',
             'chartDates', 'chartMortality', 'chartFeed', 'latestHarvest', 'bepChartData',
             'totalCost', 'estimatedRevenue', 'netProfit', 'feedRequests', 'feedRunway'

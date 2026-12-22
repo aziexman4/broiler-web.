@@ -37,7 +37,11 @@
                     rows: @js($defaultRows),
                     manualBirds: {{ (int) old('chickens_sold', $initialSackCount) }},
                     manualWeight: '{{ old('total_weight_kg', '') }}',
-                    mode: '{{ old('total_weight_kg') && !old('weighings') ? 'manual' : 'sack' }}'
+                    mode: '{{ old('total_weight_kg') && !old('weighings') ? 'manual' : 'sack' }}',
+                    paymentStatus: '{{ old('payment_status', 'paid') }}',
+                    paidAmount: {{ (float) old('paid_amount', 0) }},
+                    quickPasteText: '',
+                    showQuickPaste: false
                  })">
                 <div class="p-6 text-slate-900 dark:text-slate-100 space-y-6">
 
@@ -199,6 +203,34 @@
                                         class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-xs font-semibold transition">
                                         +5 Karung Sekaligus
                                     </button>
+                                    <button type="button" @click="showQuickPaste = !showQuickPaste"
+                                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-900/40 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 text-xs font-semibold transition border border-indigo-200 dark:border-indigo-800">
+                                        ⚡ Quick-Paste Berat
+                                    </button>
+                                </div>
+
+                                <!-- Quick-Paste Panel -->
+                                <div x-show="showQuickPaste" style="display:none"
+                                     class="p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 space-y-2">
+                                    <label class="block text-xs font-bold text-indigo-900 dark:text-indigo-200">
+                                        Tempel daftar berat per karung (pisahkan dengan spasi, koma, atau baris baru)
+                                    </label>
+                                    <textarea x-model="quickPasteText" rows="2"
+                                        placeholder="Contoh: 18.5 19.2 18.0 19.4 18.8"
+                                        class="w-full rounded-lg border-indigo-200 dark:border-indigo-700 dark:bg-slate-900 dark:text-slate-100 text-xs focus:border-indigo-500 focus:ring-indigo-500"></textarea>
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <span class="text-[11px] text-indigo-700 dark:text-indigo-300">Otomatis membuat baris @ 10 ekor (koma desimal seperti <code>18,5</code> ikut terbaca).</span>
+                                        <div class="flex items-center gap-2">
+                                            <button type="button" @click="applyQuickPaste(true)"
+                                                class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition">
+                                                Tambahkan ke Tabel
+                                            </button>
+                                            <button type="button" @click="applyQuickPaste(false)"
+                                                class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 text-xs font-semibold transition">
+                                                Ganti Semua Baris
+                                            </button>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
 
@@ -223,8 +255,8 @@
                                 </div>
                             </div>
 
-                            <!-- Ringkasan Live -->
-                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 px-4 py-3.5 bg-slate-50 dark:bg-slate-900/70 border-t border-slate-200 dark:border-slate-700">
+                            <!-- Ringkasan Live (Sticky) -->
+                            <div class="sticky bottom-0 z-20 grid grid-cols-2 sm:grid-cols-5 gap-3 px-4 py-3.5 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-700 shadow-[0_-4px_12px_rgba(0,0,0,0.06)]">
                                 <div>
                                     <div class="text-[11px] uppercase font-semibold text-slate-500 dark:text-slate-400">Total Ekor</div>
                                     <div class="text-base font-extrabold" :class="remainingBirds < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'"
@@ -236,13 +268,62 @@
                                     <div class="text-base font-extrabold text-indigo-600 dark:text-indigo-400" x-text="totalWeight.toFixed(2) + ' kg'"></div>
                                 </div>
                                 <div>
-                                    <div class="text-[11px] uppercase font-semibold text-slate-500 dark:text-slate-400">Rata-rata Bobot</div>
+                                    <div class="text-[11px] uppercase font-semibold text-slate-500 dark:text-slate-400">Rata-rata</div>
                                     <div class="text-base font-extrabold text-slate-900 dark:text-white" x-text="avgWeight.toFixed(2) + ' kg/ekor'"></div>
                                 </div>
                                 <div>
+                                    <div class="text-[11px] uppercase font-semibold text-slate-500 dark:text-slate-400">Sisa Kandang</div>
+                                    <div class="text-base font-extrabold" :class="remainingBirds < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'"
+                                         x-text="formatNumber(remainingBirds) + ' ekor'"></div>
+                                </div>
+                                <div class="col-span-2 sm:col-span-1">
                                     <div class="text-[11px] uppercase font-semibold text-slate-500 dark:text-slate-400">Estimasi Nota</div>
                                     <div class="text-base font-extrabold text-emerald-600 dark:text-emerald-400" x-text="'Rp ' + formatNumber(Math.round(estimatedRevenue))"></div>
                                 </div>
+                            </div>
+                        </div>
+
+                        <!-- Status Pembayaran Real-Life -->
+                        <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h3 class="text-sm font-bold text-slate-800 dark:text-slate-100">Status Pembayaran Broker</h3>
+                                    <p class="text-[11px] text-slate-500 dark:text-slate-400">Arus Kas hanya mencatat uang yang benar-benar sudah diterima.</p>
+                                </div>
+                                <div class="inline-flex rounded-lg bg-slate-200/80 dark:bg-slate-800 p-0.5 text-xs font-semibold">
+                                    <label class="px-3 py-1.5 rounded-md cursor-pointer transition"
+                                           :class="paymentStatus === 'paid' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'">
+                                        <input type="radio" name="payment_status" value="paid" x-model="paymentStatus" class="sr-only">
+                                        Lunas
+                                    </label>
+                                    <label class="px-3 py-1.5 rounded-md cursor-pointer transition"
+                                           :class="paymentStatus === 'partial' ? 'bg-amber-500 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'">
+                                        <input type="radio" name="payment_status" value="partial" x-model="paymentStatus" class="sr-only">
+                                        DP / Sebagian
+                                    </label>
+                                    <label class="px-3 py-1.5 rounded-md cursor-pointer transition"
+                                           :class="paymentStatus === 'unpaid' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'">
+                                        <input type="radio" name="payment_status" value="unpaid" x-model="paymentStatus" class="sr-only">
+                                        Tempo
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div x-show="paymentStatus === 'partial'" style="display:none" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                                <div>
+                                    <x-input-label for="paid_amount" :value="__('Nominal DP Diterima (Rp)')" />
+                                    <input id="paid_amount" type="number" step="1" min="0" name="paid_amount" x-model.number="paidAmount"
+                                        class="block mt-1 w-full rounded-xl border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 text-sm focus:border-amber-500 focus:ring-amber-500" />
+                                </div>
+                                <div class="flex flex-col justify-end pb-1">
+                                    <div class="text-[11px] uppercase font-semibold text-slate-500 dark:text-slate-400">Sisa Tagihan (Piutang)</div>
+                                    <div class="text-base font-extrabold text-amber-600 dark:text-amber-400"
+                                         x-text="'Rp ' + formatNumber(Math.max(0, Math.round(estimatedRevenue - (parseFloat(paidAmount) || 0))))"></div>
+                                </div>
+                            </div>
+
+                            <div x-show="paymentStatus === 'unpaid'" style="display:none" class="text-xs text-rose-700 dark:text-rose-300 font-medium">
+                                Belum ada uang masuk ke Arus Kas. Anda dapat mencatat pelunasan kapan saja dari halaman Nota Panen.
                             </div>
                         </div>
 
@@ -296,6 +377,10 @@
                 manualBirds: config.manualBirds || 0,
                 manualWeight: config.manualWeight || '',
                 mode: config.mode || 'sack',
+                paymentStatus: config.paymentStatus || 'paid',
+                paidAmount: config.paidAmount || 0,
+                quickPasteText: config.quickPasteText || '',
+                showQuickPaste: !!config.showQuickPaste,
 
                 get totalBirds() {
                     if (this.mode === 'manual') {
@@ -346,6 +431,31 @@
                     if (this.rows.length > 1) {
                         this.rows.splice(index, 1);
                     }
+                },
+                applyQuickPaste(append = true) {
+                    const tokens = (this.quickPasteText || '')
+                        .replace(/(\d+),(\d+)/g, '$1.$2')
+                        .split(/[\s,;]+/)
+                        .map(v => parseFloat(v))
+                        .filter(v => !isNaN(v) && v > 0);
+                    if (tokens.length === 0) return;
+
+                    const newRows = tokens.map(w => ({
+                        chicken_count: this.defaultSackBirds,
+                        weight_kg: w.toFixed(2),
+                    }));
+
+                    if (append) {
+                        if (this.rows.length === 1 && !this.rows[0].weight_kg) {
+                            this.rows = newRows;
+                        } else {
+                            this.rows.push(...newRows);
+                        }
+                    } else {
+                        this.rows = newRows;
+                    }
+                    this.quickPasteText = '';
+                    this.showQuickPaste = false;
                 },
                 formatNumber(val) {
                     return new Intl.NumberFormat('id-ID').format(val || 0);

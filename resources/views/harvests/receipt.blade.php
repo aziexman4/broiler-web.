@@ -135,8 +135,49 @@
                                 Rp {{ number_format($harvest->gross_revenue, 0, ',', '.') }}
                             </span>
                         </div>
+                        <div class="flex justify-between pt-2 border-t border-emerald-200/70 dark:border-emerald-800/70 print:border-slate-300 text-xs">
+                            <span class="text-slate-600 dark:text-slate-300">Status Pembayaran</span>
+                            <span class="font-bold {{ $harvest->payment_status === 'paid' ? 'text-emerald-700 dark:text-emerald-300' : ($harvest->payment_status === 'partial' ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400') }}">
+                                {{ $harvest->payment_label }}
+                            </span>
+                        </div>
+                        <div class="flex justify-between text-xs">
+                            <span class="text-slate-600 dark:text-slate-300">Sudah Dibayar</span>
+                            <span class="font-semibold tabular-nums">Rp {{ number_format($harvest->paid_amount, 0, ',', '.') }}</span>
+                        </div>
+                        @if($harvest->remaining_amount > 0)
+                        <div class="flex justify-between text-xs font-bold text-rose-600 dark:text-rose-400">
+                            <span>Sisa Tagihan</span>
+                            <span class="tabular-nums">Rp {{ number_format($harvest->remaining_amount, 0, ',', '.') }}</span>
+                        </div>
+                        @endif
                     </div>
                 </div>
+
+                @if($harvest->remaining_amount > 0)
+                <div class="mt-6 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 print:hidden">
+                    <div class="text-xs font-bold text-amber-900 dark:text-amber-200 mb-2">
+                        Catat Pelunasan / Cicilan (Sisa: Rp {{ number_format($harvest->remaining_amount, 0, ',', '.') }})
+                    </div>
+                    <form action="{{ route('harvests.settle', [$flock, $harvest]) }}" method="POST" class="flex flex-wrap items-end gap-3">
+                        @csrf
+                        <div>
+                            <label class="block text-[11px] font-semibold text-amber-800 dark:text-amber-300 mb-1">Tanggal Bayar</label>
+                            <input type="date" name="payment_date" value="{{ date('Y-m-d') }}" required
+                                class="rounded-lg border-amber-300 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100 text-xs py-1.5 px-2.5">
+                        </div>
+                        <div class="flex-1 min-w-[160px]">
+                            <label class="block text-[11px] font-semibold text-amber-800 dark:text-amber-300 mb-1">Nominal Diterima (Rp)</label>
+                            <input type="number" name="payment_amount" min="1" max="{{ (int) ceil($harvest->remaining_amount) }}" step="1"
+                                value="{{ (int) round($harvest->remaining_amount) }}" required
+                                class="w-full rounded-lg border-amber-300 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100 text-xs py-1.5 px-2.5">
+                        </div>
+                        <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm">
+                            Simpan Pembayaran
+                        </button>
+                    </form>
+                </div>
+                @endif
 
                 <!-- Tanda Tangan -->
                 <div class="mt-10 pt-4 grid grid-cols-2 gap-8 text-center text-xs text-slate-600 dark:text-slate-300">

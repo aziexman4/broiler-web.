@@ -100,6 +100,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/flocks/{flock}/harvests', [HarvestController::class, 'store'])->name('harvests.store');
         Route::post('/flocks/{flock}/harvests/close', [HarvestController::class, 'closeFlock'])->name('harvests.close');
         Route::get('/flocks/{flock}/harvests/{harvest}/receipt', [HarvestController::class, 'receipt'])->name('harvests.receipt');
+        Route::post('/flocks/{flock}/harvests/{harvest}/settle', [HarvestController::class, 'settle'])->name('harvests.settle');
         Route::get('/flocks/{flock}/harvests/{harvest}/edit', [HarvestController::class, 'edit'])->name('harvests.edit');
         Route::put('/flocks/{flock}/harvests/{harvest}', [HarvestController::class, 'update'])->name('harvests.update');
         Route::delete('/flocks/{flock}/harvests/{harvest}', [HarvestController::class, 'destroy'])->name('harvests.destroy');

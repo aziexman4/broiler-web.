@@ -75,6 +75,22 @@ class HarvestController extends Controller
                 ? $params['receipt_number']
                 : $this->generateReceiptNumber($params['harvest_date']);
 
+            $paymentStatus = $params['payment_status'] ?? 'paid';
+            $paidAmount = match ($paymentStatus) {
+                'unpaid' => 0.0,
+                'partial' => round(min($grossRevenue, max(0.0, (float) ($params['paid_amount'] ?? 0))), 2),
+                default => round($grossRevenue, 2),
+            };
+            if ($paidAmount <= 0 && $grossRevenue > 0) {
+                $paymentStatus = 'unpaid';
+            } elseif ($grossRevenue > 0 && $paidAmount >= $grossRevenue) {
+                $paymentStatus = 'paid';
+                $paidAmount = round($grossRevenue, 2);
+            } elseif ($paidAmount > 0 && $paidAmount < $grossRevenue) {
+                $paymentStatus = 'partial';
+            }
+            $paidAt = $paidAmount > 0 ? $params['harvest_date'] : null;
+
             $harvest = $flock->harvests()->create([
                 'receipt_number' => $receiptNumber,
                 'harvest_date' => $params['harvest_date'],
@@ -88,6 +104,9 @@ class HarvestController extends Controller
                 'gross_revenue' => $grossRevenue,
                 'net_profit' => $netProfit,
                 'revenue' => $grossRevenue,
+                'payment_status' => $paymentStatus,
+                'paid_amount' => $paidAmount,
+                'paid_at' => $paidAt,
             ]);
 
             if (!empty($params['weighings'])) {
@@ -108,13 +127,16 @@ class HarvestController extends Controller
                 ]);
             }
 
-            if ($grossRevenue > 0) {
-                $labelPrefix = $closeFlock ? 'Pendapatan Panen' : 'Pendapatan Panen Penjarangan';
+            if ($paidAmount > 0) {
+                $labelPrefix = match ($paymentStatus) {
+                    'partial' => 'DP Panen Penjarangan',
+                    default => $closeFlock ? 'Pendapatan Panen' : 'Pendapatan Panen Penjarangan',
+                };
                 CashFlow::create([
                     'transaction_date' => $params['harvest_date'],
                     'description' => "{$labelPrefix} {$flock->name} ({$params['buyer_name']}) - {$receiptNumber}",
                     'type' => 'in',
-                    'amount' => (int) round($grossRevenue),
+                    'amount' => (int) round($paidAmount),
                 ]);
             }
 
@@ -246,6 +268,8 @@ class HarvestController extends Controller
             'feed_price_per_kg' => 'required|numeric|min:0',
             'buyer_name' => 'required|string|max:255',
             'notes' => 'nullable|string|max:1000',
+            'payment_status' => 'nullable|in:paid,partial,unpaid',
+            'paid_amount' => 'nullable|numeric|min:0',
             'close_flock' => 'nullable|boolean',
             'weighings' => 'nullable|array',
             'weighings.*.chicken_count' => 'required_with:weighings|integer|min:1|max:500',
@@ -281,6 +305,8 @@ class HarvestController extends Controller
             'notes' => $validated['notes'] ?? null,
             'chicken_price_per_kg' => (float) $validated['chicken_price_per_kg'],
             'feed_price_per_kg' => (float) $validated['feed_price_per_kg'],
+            'payment_status' => $validated['payment_status'] ?? 'paid',
+            'paid_amount' => $validated['paid_amount'] ?? null,
             'weighings' => $validated['weighings'] ?? [],
         ], $shouldCloseFlock);
 
@@ -382,6 +408,8 @@ class HarvestController extends Controller
             'feed_price_per_kg' => 'required|numeric|min:0',
             'buyer_name' => 'required|string|max:255',
             'notes' => 'nullable|string|max:1000',
+            'payment_status' => 'nullable|in:paid,partial,unpaid',
+            'paid_amount' => 'nullable|numeric|min:0',
             'close_flock' => 'nullable|boolean',
             'weighings' => 'nullable|array',
             'weighings.*.chicken_count' => 'required_with:weighings|integer|min:1|max:500',
@@ -524,10 +552,53 @@ class HarvestController extends Controller
     }
 
     /**
-     * Close an active flock cycle manually after partial broker harvests are complete,
-     * reconciling any remaining unallocated feed and DOC costs onto the latest harvest.
+     * Record a DP or full settlement payment on an unpaid/partial harvest receipt and post to CashFlow.
      */
-    public function closeFlock(Flock $flock)
+    public function settle(Request $request, Flock $flock, Harvest $harvest)
+    {
+        Gate::authorize('manage-enterprise');
+        abort_if($harvest->flock_id !== $flock->id, 404);
+
+        $remaining = $harvest->remaining_amount;
+        if ($remaining <= 0) {
+            return back()->with('success', 'Nota ini sudah berstatus Lunas.');
+        }
+
+        $validated = $request->validate([
+            'payment_amount' => ['required', 'numeric', 'min:1', 'max:' . $remaining],
+            'payment_date' => 'required|date',
+        ]);
+
+        $amount = round((float) $validated['payment_amount'], 2);
+
+        DB::transaction(function () use ($flock, $harvest, $amount, $validated) {
+            $total = (float) ($harvest->gross_revenue > 0 ? $harvest->gross_revenue : $harvest->revenue);
+            $newPaid = round(min($total, (float) $harvest->paid_amount + $amount), 2);
+            $newStatus = $newPaid >= $total ? 'paid' : 'partial';
+
+            $harvest->update([
+                'paid_amount' => $newPaid,
+                'payment_status' => $newStatus,
+                'paid_at' => $validated['payment_date'],
+            ]);
+
+            $label = $newStatus === 'paid' ? 'Pelunasan Panen' : 'Cicilan/DP Panen';
+            CashFlow::create([
+                'transaction_date' => $validated['payment_date'],
+                'description' => "{$label} {$flock->name} ({$harvest->buyer_name}) - {$harvest->receipt_number}",
+                'type' => 'in',
+                'amount' => (int) round($amount),
+            ]);
+        });
+
+        return back()->with('success', 'Pembayaran sebesar Rp ' . number_format($amount, 0, ',', '.') . ' berhasil dicatat ke Arus Kas.');
+    }
+
+    /**
+     * Close an active flock cycle manually after partial broker harvests are complete,
+     * reconciling any remaining unallocated feed/DOC costs and recording chicken discrepancy/DOA notes.
+     */
+    public function closeFlock(Request $request, Flock $flock)
     {
         $this->authorizeActiveHarvest($flock);
 
@@ -536,10 +607,19 @@ class HarvestController extends Controller
                 ->with('error', 'Siklus belum dapat ditutup karena belum ada nota panen.');
         }
 
-        DB::transaction(function () use ($flock) {
+        $validated = $request->validate([
+            'closing_notes' => 'nullable|string|max:1000',
+        ]);
+
+        DB::transaction(function () use ($flock, $validated) {
             $harvests = $flock->harvests()->orderBy('harvest_date')->orderBy('id')->get();
             $latestHarvest = $harvests->last();
             $otherHarvests = $harvests->slice(0, -1);
+
+            $totalMortality = (int) $flock->dailyRecords()->sum('mortality');
+            $totalCulling = (int) $flock->dailyRecords()->sum('culling');
+            $totalHarvestSold = (int) $harvests->sum('total_chickens_sold');
+            $discrepancy = max(0, (int) $flock->initial_population - $totalMortality - $totalCulling - $totalHarvestSold);
 
             $totalFeedConsumed = (float) $flock->dailyRecords()
                 ->sum(DB::raw('feed_pre_starter_kg + feed_starter_kg + feed_finisher_kg'));
@@ -567,6 +647,8 @@ class HarvestController extends Controller
             $flock->update([
                 'status' => 'closed',
                 'closed_at' => $latestHarvest->harvest_date ?? now()->format('Y-m-d'),
+                'closing_discrepancy' => $discrepancy,
+                'closing_notes' => $validated['closing_notes'] ?? null,
             ]);
         });
 
