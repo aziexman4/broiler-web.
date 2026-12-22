@@ -6,6 +6,7 @@ use App\Traits\LogsActivity;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Harvest extends Model
 {
@@ -18,10 +19,12 @@ class Harvest extends Model
      */
     protected $fillable = [
         'flock_id',
+        'receipt_number',
         'harvest_date',
         'total_chickens_sold',
         'total_weight_kg',
         'buyer_name',
+        'notes',
         'chicken_price_per_kg',
         'feed_price_per_kg',
         'total_feed_cost',
@@ -56,5 +59,13 @@ class Harvest extends Model
     public function flock(): BelongsTo
     {
         return $this->belongsTo(Flock::class);
+    }
+
+    /**
+     * Get the per-sack weighing details for this harvest receipt.
+     */
+    public function weighings(): HasMany
+    {
+        return $this->hasMany(HarvestWeighing::class)->orderBy('sack_number');
     }
 }

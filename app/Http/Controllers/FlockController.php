@@ -118,7 +118,7 @@ class FlockController extends Controller
         Gate::authorize('view', $flock);
 
         $dailyRecords = $flock->dailyRecords()->orderBy('record_date', 'asc')->get();
-        $harvests = $flock->harvests()->orderBy('harvest_date', 'desc')->get();
+        $harvests = $flock->harvests()->with('weighings')->orderBy('harvest_date', 'desc')->orderByDesc('id')->get();
 
         $metrics = FlockMetricsService::calculateForFlock($flock, $dailyRecords, $harvests);
         $feedRunway = FlockMetricsService::calculateFeedRunway($flock, $dailyRecords);
@@ -176,7 +176,13 @@ class FlockController extends Controller
             'bepTargets' => $bepTargets
         ]);
 
-        // Individual P&L Calculation (Forecasting based on Current Alive Birds — Owner / manage-enterprise only)
+        // Individual P&L Calculation (Forecasting: realized partial harvests + remaining alive birds — Owner / manage-enterprise only)
+        $remainingPopulation = max(0, $livePopulation - $totalHarvestSold);
+        $totalHarvestGrossRevenue = $canManageEnterprise ? (float) $harvests->sum('gross_revenue') : 0.0;
+        $totalHarvestFeedCost = $canManageEnterprise ? (float) $harvests->sum('total_feed_cost') : 0.0;
+        $totalHarvestNetProfit = $canManageEnterprise ? (float) $harvests->sum('net_profit') : 0.0;
+        $harvestBuyerCount = $harvests->pluck('buyer_name')->filter()->unique()->count();
+
         if ($canManageEnterprise) {
             $totalCost = ($flock->initial_population * $docPrice) + ($totalFeedConsumed * $feedPrice);
 
@@ -184,7 +190,8 @@ class FlockController extends Controller
             $latestAvgWeightGram = $latestRecordObj->average_weight_gram ?? (40 + ($harvestAge * 45));
             $latestAvgWeightKg = $latestAvgWeightGram / 1000;
 
-            $estimatedRevenue = $livePopulation * $latestAvgWeightKg * $marketPrice;
+            $remainingEstimatedRevenue = $remainingPopulation * $latestAvgWeightKg * $marketPrice;
+            $estimatedRevenue = $totalHarvestGrossRevenue + $remainingEstimatedRevenue;
             $netProfit = $estimatedRevenue - $totalCost;
         } else {
             $totalCost = 0;
@@ -199,8 +206,9 @@ class FlockController extends Controller
 
         return view('flocks.show', compact(
             'flock', 'dailyRecords', 'harvests', 'totalMortality', 'totalCulling', 
-            'livePopulation', 'totalFeedConsumed', 'totalHarvestSold', 'totalHarvestWeight', 
-            'totalRevenue', 'fcr', 'ip', 'livability', 'avgWeightKg', 'harvestAge',
+            'livePopulation', 'remainingPopulation', 'totalFeedConsumed', 'totalHarvestSold', 'totalHarvestWeight', 
+            'totalRevenue', 'totalHarvestGrossRevenue', 'totalHarvestFeedCost', 'totalHarvestNetProfit', 'harvestBuyerCount',
+            'fcr', 'ip', 'livability', 'avgWeightKg', 'harvestAge',
             'chartDates', 'chartMortality', 'chartFeed', 'latestHarvest', 'bepChartData',
             'totalCost', 'estimatedRevenue', 'netProfit', 'feedRequests', 'feedRunway'
         ));

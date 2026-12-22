@@ -1,102 +1,356 @@
 <x-app-layout>
     <x-slot name="header">
-        <div class="flex justify-between items-center">
-            <h2 class="font-bold text-xl text-slate-800 dark:text-slate-100 leading-tight">
-                Input Data Panen: {{ $flock->name }}
-            </h2>
+        <div class="flex flex-wrap justify-between items-center gap-2">
+            <div>
+                <h2 class="font-bold text-xl text-slate-800 dark:text-slate-100 leading-tight">
+                    Nota Panen &amp; Timbang per Karung: {{ $flock->name }}
+                </h2>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Catat setiap kedatangan broker, timbangan per karung (default 10 ekor/karung), lalu simpan sebagai nota panen.
+                </p>
+            </div>
             <a href="{{ route('flocks.show', $flock) }}" class="text-sm text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">
                 &larr; Kembali ke Detail Kandang
             </a>
         </div>
     </x-slot>
 
-    <div class="py-6">
-        <div class="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="bg-white dark:bg-slate-800 overflow-hidden shadow-md sm:rounded-2xl border border-slate-200 dark:border-slate-700">
-                <div class="p-6 text-slate-900 dark:text-slate-100"
-                     x-data="{ closeFlock: {{ old('close_flock', '1') ? 'true' : 'false' }}, maxBirds: {{ (int) $livePopulation }}, chickensSold: {{ (int) old('chickens_sold', $livePopulation) }} }">
+    @php
+        $initialSackCount = min(10, max(1, (int) $livePopulation));
+        $oldWeighings = old('weighings');
+        $defaultRows = is_array($oldWeighings) && count($oldWeighings) > 0
+            ? array_values(array_map(fn ($row) => [
+                'chicken_count' => (int) ($row['chicken_count'] ?? 10),
+                'weight_kg' => $row['weight_kg'] ?? '',
+            ], $oldWeighings))
+            : [['chicken_count' => $initialSackCount, 'weight_kg' => '']];
+    @endphp
 
-                    <!-- Info Alert -->
-                    <div class="mb-6 p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-sm text-emerald-900 dark:text-emerald-200 space-y-1">
+    <div class="py-6">
+        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="bg-white dark:bg-slate-800 overflow-hidden shadow-md sm:rounded-2xl border border-slate-200 dark:border-slate-700"
+                 x-data="harvestReceiptForm({
+                    maxBirds: {{ (int) $livePopulation }},
+                    defaultSackBirds: 10,
+                    pricePerKg: {{ (float) old('chicken_price_per_kg', $defaultMarketPrice ?? 23000) }},
+                    closeFlock: {{ old('close_flock', '0') == '1' ? 'true' : 'false' }},
+                    rows: @js($defaultRows),
+                    manualBirds: {{ (int) old('chickens_sold', $initialSackCount) }},
+                    manualWeight: '{{ old('total_weight_kg', '') }}',
+                    mode: '{{ old('total_weight_kg') && !old('weighings') ? 'manual' : 'sack' }}'
+                 })">
+                <div class="p-6 text-slate-900 dark:text-slate-100 space-y-6">
+
+                    <!-- Info Stok Kandang -->
+                    <div class="p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-sm text-emerald-900 dark:text-emerald-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                         <div>
-                            <strong>Populasi Tersedia Dipanen: {{ number_format($livePopulation) }} ekor</strong>
-                            @if(($alreadyHarvested ?? 0) > 0)
-                                <span class="text-xs">({{ number_format($alreadyHarvested) }} ekor sudah dipanen pada penjarangan sebelumnya)</span>
-                            @endif
+                            <div class="font-bold">
+                                Sisa Ayam Tersedia di Kandang: {{ number_format($livePopulation) }} ekor
+                            </div>
+                            <p class="text-xs text-emerald-800/90 dark:text-emerald-300/90 mt-0.5">
+                                @if(($alreadyHarvested ?? 0) > 0)
+                                    Sudah dipanen sebelumnya: <strong>{{ number_format($alreadyHarvested) }} ekor</strong>.
+                                @endif
+                                Satu siklus dapat memiliki beberapa nota panen (multi-broker / bertahap) sebelum ditutup buku.
+                            </p>
                         </div>
-                        <p class="text-xs text-emerald-800/90 dark:text-emerald-300/90">
-                            Anda dapat melakukan <strong>Panen Akhir (Tutup Buku)</strong> seluruh sisa ayam, atau melepas centang tutup buku untuk mencatat <strong>Panen Penjarangan (Thinning)</strong> sebagian populasi.
-                        </p>
+                        <div class="text-left sm:text-right shrink-0">
+                            <div class="text-[11px] uppercase tracking-wider text-emerald-700 dark:text-emerald-300 font-semibold">Sisa Setelah Nota Ini</div>
+                            <div class="text-lg font-black" :class="remainingBirds < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-300'"
+                                 x-text="formatNumber(remainingBirds) + ' ekor'"></div>
+                        </div>
                     </div>
 
-                    <form method="POST" action="{{ route('harvests.store', $flock) }}" class="space-y-5">
+                    @if($errors->any())
+                        <div class="p-4 rounded-xl bg-rose-50 dark:bg-rose-900/30 border border-rose-200 dark:border-rose-800 text-sm text-rose-800 dark:text-rose-200 space-y-1">
+                            <div class="font-bold">Periksa kembali data nota panen:</div>
+                            <ul class="list-disc list-inside text-xs space-y-0.5">
+                                @foreach($errors->all() as $error)
+                                    <li>{{ $error }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
+
+                    <form method="POST" action="{{ route('harvests.store', $flock) }}" class="space-y-6">
                         @csrf
 
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <!-- Tanggal Panen -->
+                        <!-- Identitas Nota & Broker -->
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div>
+                                <x-input-label for="receipt_number" :value="__('No. Nota (Opsional / Otomatis)')" />
+                                <x-text-input id="receipt_number" class="block mt-1 w-full dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100" type="text" name="receipt_number" :value="old('receipt_number', $nextReceiptNumber)" placeholder="{{ $nextReceiptNumber }}" />
+                                <x-input-error :messages="$errors->get('receipt_number')" class="mt-1" />
+                            </div>
+
                             <div>
                                 <x-input-label for="harvest_date" :value="__('Tanggal Panen')" />
-                                <x-text-input id="harvest_date" class="block mt-1 w-full dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100" type="date" name="harvest_date" :value="old('harvest_date', date('Y-m-d'))" required autofocus />
-                                <x-input-error :messages="$errors->get('harvest_date')" class="mt-2" />
+                                <x-text-input id="harvest_date" class="block mt-1 w-full dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100" type="date" name="harvest_date" :value="old('harvest_date', date('Y-m-d'))" required />
+                                <x-input-error :messages="$errors->get('harvest_date')" class="mt-1" />
                             </div>
 
-                            <!-- Jumlah Ayam Terjual -->
                             <div>
-                                <x-input-label for="chickens_sold" :value="__('Jumlah Ayam Dipanen (Ekor)')" />
-                                <input id="chickens_sold" x-model.number="chickensSold" type="number" name="chickens_sold" value="{{ old('chickens_sold', $livePopulation) }}" min="1" max="{{ max(1, $livePopulation) }}" required
-                                    class="block mt-1 w-full rounded-xl border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm" />
-                                <x-input-error :messages="$errors->get('chickens_sold')" class="mt-2" />
+                                <x-input-label for="buyer_name" :value="__('Nama Broker / Pembeli')" />
+                                <x-text-input id="buyer_name" list="broker-suggestions" class="block mt-1 w-full dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100" type="text" name="buyer_name" :value="old('buyer_name')" required autofocus placeholder="Contoh: H. Ahmad / PT Poultry" />
+                                @if($recentBuyers->isNotEmpty())
+                                    <datalist id="broker-suggestions">
+                                        @foreach($recentBuyers as $buyer)
+                                            <option value="{{ $buyer }}"></option>
+                                        @endforeach
+                                    </datalist>
+                                @endif
+                                <x-input-error :messages="$errors->get('buyer_name')" class="mt-1" />
                             </div>
                         </div>
 
-                        <!-- Total Berat (Kg) -->
-                        <div>
-                            <x-input-label for="total_weight_kg" :value="__('Total Berat Timbangan Panen (Kg)')" />
-                            <x-text-input id="total_weight_kg" class="block mt-1 w-full dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100" type="number" step="0.01" name="total_weight_kg" :value="old('total_weight_kg')" required min="0.01" placeholder="Contoh: 8500.50" />
-                            <x-input-error :messages="$errors->get('total_weight_kg')" class="mt-2" />
-                        </div>
-
+                        <!-- Harga -->
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <!-- Harga Ayam per Kg -->
                             <div>
                                 <x-input-label for="chicken_price_per_kg" :value="__('Harga Jual Ayam per Kg (Rp)')" />
-                                <x-text-input id="chicken_price_per_kg" class="block mt-1 w-full dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100" type="number" step="0.01" name="chicken_price_per_kg" :value="old('chicken_price_per_kg', $defaultMarketPrice ?? 23000)" required min="0" />
-                                <x-input-error :messages="$errors->get('chicken_price_per_kg')" class="mt-2" />
+                                <input id="chicken_price_per_kg" x-model.number="pricePerKg" type="number" step="0.01" min="0" name="chicken_price_per_kg" required
+                                    class="block mt-1 w-full rounded-xl border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm" />
+                                <x-input-error :messages="$errors->get('chicken_price_per_kg')" class="mt-1" />
                             </div>
 
-                            <!-- Harga Pakan per Kg -->
                             <div>
                                 <x-input-label for="feed_price_per_kg" :value="__('Harga Beli Pakan per Kg (Rp)')" />
                                 <x-text-input id="feed_price_per_kg" class="block mt-1 w-full dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100" type="number" step="0.01" name="feed_price_per_kg" :value="old('feed_price_per_kg', $defaultFeedPrice ?? 9000)" required min="0" />
-                                <x-input-error :messages="$errors->get('feed_price_per_kg')" class="mt-2" />
+                                <x-input-error :messages="$errors->get('feed_price_per_kg')" class="mt-1" />
                             </div>
                         </div>
 
-                        <!-- Nama Pembeli -->
-                        <div>
-                            <x-input-label for="buyer_name" :value="__('Nama Pembeli / Tengkulak')" />
-                            <x-text-input id="buyer_name" class="block mt-1 w-full dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100" type="text" name="buyer_name" :value="old('buyer_name')" required placeholder="Contoh: PT Poultry Jaya / H. Ahmad" />
-                            <x-input-error :messages="$errors->get('buyer_name')" class="mt-2" />
+                        <!-- Mode Timbang -->
+                        <div class="border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden">
+                            <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-700">
+                                <div>
+                                    <h3 class="text-sm font-bold text-slate-800 dark:text-slate-100">Rincian Timbangan Nota</h3>
+                                    <p class="text-[11px] text-slate-500 dark:text-slate-400">Tekan <kbd class="px-1 py-0.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded text-[10px]">Enter</kbd> di kolom berat untuk langsung menambah karung berikutnya.</p>
+                                </div>
+                                <div class="inline-flex rounded-lg bg-slate-200/80 dark:bg-slate-800 p-0.5 text-xs font-semibold">
+                                    <button type="button" @click="mode = 'sack'"
+                                        :class="mode === 'sack' ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-sm' : 'text-slate-600 dark:text-slate-400'"
+                                        class="px-3 py-1.5 rounded-md transition">
+                                        Per Karung (10 Ekor)
+                                    </button>
+                                    <button type="button" @click="mode = 'manual'"
+                                        :class="mode === 'manual' ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-sm' : 'text-slate-600 dark:text-slate-400'"
+                                        class="px-3 py-1.5 rounded-md transition">
+                                        Input Total Langsung
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Mode 1: Timbang per Karung -->
+                            <div x-show="mode === 'sack'" class="p-4 space-y-3">
+                                <div class="overflow-x-auto">
+                                    <table class="w-full text-left border-collapse text-sm">
+                                        <thead>
+                                            <tr class="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
+                                                <th class="py-2 px-2 w-20">Karung</th>
+                                                <th class="py-2 px-2 w-36">Jumlah Ekor</th>
+                                                <th class="py-2 px-2 w-44">Berat (Kg)</th>
+                                                <th class="py-2 px-2">Rata-rata / Ekor</th>
+                                                <th class="py-2 px-2 w-16 text-right">Aksi</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-slate-100 dark:divide-slate-700/70">
+                                            <template x-for="(row, index) in rows" :key="index">
+                                                <tr>
+                                                    <td class="py-2 px-2 font-bold text-slate-700 dark:text-slate-200" x-text="'#' + (index + 1)"></td>
+                                                    <td class="py-2 px-2">
+                                                        <input type="number" min="1" max="500"
+                                                            :name="mode === 'sack' ? `weighings[${index}][chicken_count]` : null"
+                                                            x-model.number="row.chicken_count"
+                                                            :required="mode === 'sack'"
+                                                            class="w-full rounded-lg border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 text-sm py-1.5 focus:border-emerald-500 focus:ring-emerald-500">
+                                                    </td>
+                                                    <td class="py-2 px-2">
+                                                        <input type="number" step="0.01" min="0.01"
+                                                            :name="mode === 'sack' ? `weighings[${index}][weight_kg]` : null"
+                                                            :id="`sack-weight-${index}`"
+                                                            x-model="row.weight_kg"
+                                                            @keydown.enter.prevent="addRow(true)"
+                                                            placeholder="Contoh: 18.50"
+                                                            :required="mode === 'sack'"
+                                                            class="w-full rounded-lg border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 text-sm py-1.5 focus:border-emerald-500 focus:ring-emerald-500">
+                                                    </td>
+                                                    <td class="py-2 px-2 text-xs font-medium text-slate-600 dark:text-slate-300 tabular-nums"
+                                                        x-text="rowAvg(row)"></td>
+                                                    <td class="py-2 px-2 text-right">
+                                                        <button type="button" @click="removeRow(index)"
+                                                            :disabled="rows.length === 1"
+                                                            class="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/30 disabled:opacity-30 disabled:cursor-not-allowed transition"
+                                                            title="Hapus karung">
+                                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            </template>
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <div class="flex flex-wrap items-center gap-2 pt-1">
+                                    <button type="button" @click="addRow(true)"
+                                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm">
+                                        + Tambah Karung (10 Ekor)
+                                    </button>
+                                    <button type="button" @click="addBulkRows(5)"
+                                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-xs font-semibold transition">
+                                        +5 Karung Sekaligus
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Mode 2: Input Total Langsung -->
+                            <div x-show="mode === 'manual'" class="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4" style="display:none">
+                                <div>
+                                    <x-input-label for="chickens_sold" :value="__('Total Ayam Dipanen (Ekor)')" />
+                                    <input id="chickens_sold" type="number" min="1" max="{{ max(1, $livePopulation) }}"
+                                        :name="mode === 'manual' ? 'chickens_sold' : null"
+                                        x-model.number="manualBirds"
+                                        :required="mode === 'manual'"
+                                        class="block mt-1 w-full rounded-xl border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm" />
+                                </div>
+                                <div>
+                                    <x-input-label for="total_weight_kg" :value="__('Total Berat Timbangan (Kg)')" />
+                                    <input id="total_weight_kg" type="number" step="0.01" min="0.01"
+                                        :name="mode === 'manual' ? 'total_weight_kg' : null"
+                                        x-model="manualWeight"
+                                        :required="mode === 'manual'"
+                                        placeholder="Contoh: 185.50"
+                                        class="block mt-1 w-full rounded-xl border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm" />
+                                </div>
+                            </div>
+
+                            <!-- Ringkasan Live -->
+                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 px-4 py-3.5 bg-slate-50 dark:bg-slate-900/70 border-t border-slate-200 dark:border-slate-700">
+                                <div>
+                                    <div class="text-[11px] uppercase font-semibold text-slate-500 dark:text-slate-400">Total Ekor</div>
+                                    <div class="text-base font-extrabold" :class="remainingBirds < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'"
+                                         x-text="formatNumber(totalBirds) + ' ekor'"></div>
+                                    <div class="text-[10px] text-slate-400" x-show="mode === 'sack'" x-text="rows.length + ' karung'"></div>
+                                </div>
+                                <div>
+                                    <div class="text-[11px] uppercase font-semibold text-slate-500 dark:text-slate-400">Total Berat</div>
+                                    <div class="text-base font-extrabold text-indigo-600 dark:text-indigo-400" x-text="totalWeight.toFixed(2) + ' kg'"></div>
+                                </div>
+                                <div>
+                                    <div class="text-[11px] uppercase font-semibold text-slate-500 dark:text-slate-400">Rata-rata Bobot</div>
+                                    <div class="text-base font-extrabold text-slate-900 dark:text-white" x-text="avgWeight.toFixed(2) + ' kg/ekor'"></div>
+                                </div>
+                                <div>
+                                    <div class="text-[11px] uppercase font-semibold text-slate-500 dark:text-slate-400">Estimasi Nota</div>
+                                    <div class="text-base font-extrabold text-emerald-600 dark:text-emerald-400" x-text="'Rp ' + formatNumber(Math.round(estimatedRevenue))"></div>
+                                </div>
+                            </div>
                         </div>
 
-                        <!-- Opsi Panen Akhir vs Panen Penjarangan -->
+                        <!-- Peringatan Melebihi Populasi -->
+                        <div x-show="remainingBirds < 0" style="display:none"
+                             class="p-3 rounded-xl bg-rose-50 dark:bg-rose-900/30 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                            Total ayam yang ditimbang melebihi sisa ayam tersedia di kandang ({{ number_format($livePopulation) }} ekor). Kurangi jumlah ekor agar sesuai stok kandang.
+                        </div>
+
+                        <!-- Catatan Lapangan -->
+                        <div>
+                            <x-input-label for="notes" :value="__('Catatan Lapangan / Nota (Opsional)')" />
+                            <textarea id="notes" name="notes" rows="2" placeholder="Contoh: Nopol pickup DA 1234 XY, supir Budi, pembayaran transfer lunas..."
+                                class="block mt-1 w-full rounded-xl border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm">{{ old('notes') }}</textarea>
+                            <x-input-error :messages="$errors->get('notes')" class="mt-1" />
+                        </div>
+
+                        <!-- Opsi Panen Parsial (Default) vs Tutup Buku -->
                         <label for="close_flock" class="flex items-start gap-3 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 cursor-pointer">
                             <input type="hidden" name="close_flock" value="0">
-                            <input id="close_flock" x-model="closeFlock" @change="if (closeFlock) chickensSold = maxBirds" type="checkbox" name="close_flock" value="1" class="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-500">
+                            <input id="close_flock" x-model="closeFlock" type="checkbox" name="close_flock" value="1" class="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-500">
                             <span class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                                <strong class="block text-slate-900 dark:text-slate-100">Sekaligus Tutup Buku Siklus Ini (Panen Akhir)</strong>
-                                Biarkan tercentang untuk panen kuras kandang. Lepas centang jika baru melakukan <strong>panen penjarangan (parsial)</strong> agar kandang tetap berstatus <strong>Active</strong>.
+                                <strong class="block text-slate-900 dark:text-slate-100">Tutup Buku Siklus Ini (Panen Akhir / Kuras Kandang)</strong>
+                                Biarkan <strong>tidak tercentang</strong> jika broker hanya mengambil sebagian ayam (kandang tetap <strong>Active</strong> untuk broker berikutnya). Centang hanya saat ayam sudah habis dan siklus siap ditutup.
                             </span>
                         </label>
 
-                        <div class="flex items-center justify-end pt-2">
-                            <x-primary-button class="bg-emerald-600 hover:bg-emerald-700 rounded-xl">
-                                <span x-text="closeFlock ? 'Proses Panen Akhir & Tutup Kandang' : 'Simpan Panen Penjarangan (Tetap Aktif)'">Proses &amp; Tutup Kandang</span>
-                            </x-primary-button>
+                        <div class="flex items-center justify-end gap-3 pt-2">
+                            <a href="{{ route('flocks.show', $flock) }}" class="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition">
+                                Batal
+                            </a>
+                            <button type="submit" :disabled="remainingBirds < 0"
+                                class="inline-flex items-center px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed border border-transparent rounded-xl font-bold text-xs text-white uppercase tracking-wider shadow-md transition">
+                                <span x-text="closeFlock ? 'Simpan Nota & Tutup Siklus Kandang' : 'Simpan Nota Panen (Tetap Aktif)'">Simpan Nota Panen</span>
+                            </button>
                         </div>
                     </form>
                 </div>
             </div>
         </div>
     </div>
+
+    <script>
+        function harvestReceiptForm(config) {
+            return {
+                maxBirds: config.maxBirds,
+                defaultSackBirds: config.defaultSackBirds || 10,
+                pricePerKg: config.pricePerKg || 0,
+                closeFlock: !!config.closeFlock,
+                rows: config.rows || [{ chicken_count: 10, weight_kg: '' }],
+                manualBirds: config.manualBirds || 0,
+                manualWeight: config.manualWeight || '',
+                mode: config.mode || 'sack',
+
+                get totalBirds() {
+                    if (this.mode === 'manual') {
+                        return parseInt(this.manualBirds, 10) || 0;
+                    }
+                    return this.rows.reduce((sum, r) => sum + (parseInt(r.chicken_count, 10) || 0), 0);
+                },
+                get totalWeight() {
+                    if (this.mode === 'manual') {
+                        return parseFloat(this.manualWeight) || 0;
+                    }
+                    return this.rows.reduce((sum, r) => sum + (parseFloat(r.weight_kg) || 0), 0);
+                },
+                get avgWeight() {
+                    return this.totalBirds > 0 ? this.totalWeight / this.totalBirds : 0;
+                },
+                get estimatedRevenue() {
+                    return this.totalWeight * (parseFloat(this.pricePerKg) || 0);
+                },
+                get remainingBirds() {
+                    return this.maxBirds - this.totalBirds;
+                },
+                rowAvg(row) {
+                    const count = parseInt(row.chicken_count, 10) || 0;
+                    const weight = parseFloat(row.weight_kg) || 0;
+                    if (count <= 0 || weight <= 0) return '-';
+                    return (weight / count).toFixed(2) + ' kg';
+                },
+                addRow(focusNew = false) {
+                    const suggestedCount = this.remainingBirds > 0
+                        ? Math.min(this.defaultSackBirds, this.remainingBirds)
+                        : this.defaultSackBirds;
+                    this.rows.push({ chicken_count: suggestedCount, weight_kg: '' });
+                    if (focusNew) {
+                        this.$nextTick(() => {
+                            const idx = this.rows.length - 1;
+                            const el = document.getElementById(`sack-weight-${idx}`);
+                            if (el) el.focus();
+                        });
+                    }
+                },
+                addBulkRows(count) {
+                    for (let i = 0; i < count; i++) {
+                        this.rows.push({ chicken_count: this.defaultSackBirds, weight_kg: '' });
+                    }
+                },
+                removeRow(index) {
+                    if (this.rows.length > 1) {
+                        this.rows.splice(index, 1);
+                    }
+                },
+                formatNumber(val) {
+                    return new Intl.NumberFormat('id-ID').format(val || 0);
+                }
+            };
+        }
+    </script>
 </x-app-layout>

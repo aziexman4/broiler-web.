@@ -98,9 +98,15 @@
             <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4">
                 <!-- Populasi Hidup -->
                 <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-md border border-slate-200 dark:border-slate-700 hover:-translate-y-1 hover:shadow-lg transition-all duration-300">
-                    <div class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">Populasi Hidup</div>
-                    <div class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{{ number_format($livePopulation) }} <span class="text-xs font-normal text-slate-500">ekor</span></div>
-                    <div class="mt-1 text-xs text-slate-400">Awal: {{ number_format($flock->initial_population) }}</div>
+                    <div class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">{{ $totalHarvestSold > 0 && $flock->status === 'active' ? 'Sisa di Kandang' : 'Populasi Hidup' }}</div>
+                    <div class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{{ number_format($totalHarvestSold > 0 && $flock->status === 'active' ? $remainingPopulation : $livePopulation) }} <span class="text-xs font-normal text-slate-500">ekor</span></div>
+                    <div class="mt-1 text-xs text-slate-400">
+                        @if($totalHarvestSold > 0 && $flock->status === 'active')
+                            Hidup total: {{ number_format($livePopulation) }} | Awal: {{ number_format($flock->initial_population) }}
+                        @else
+                            Awal: {{ number_format($flock->initial_population) }}
+                        @endif
+                    </div>
                 </div>
 
                 <!-- Total Pakan -->
@@ -117,7 +123,9 @@
                         <svg class="w-3.5 h-3.5 text-slate-400 cursor-help" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                     </div>
                     <div class="mt-2 text-2xl font-bold text-emerald-600 dark:text-emerald-400">{{ $fcr > 0 ? $fcr : '-' }}</div>
-                    <div class="mt-1 text-xs text-slate-400">Target <= 1.50</div>
+                    <div class="mt-1 text-xs {{ $flock->status === 'active' && $totalHarvestSold > 0 ? 'text-amber-600 dark:text-amber-400 font-semibold' : 'text-slate-400' }}">
+                        {{ $flock->status === 'active' && $totalHarvestSold > 0 ? 'Sementara (Panen Parsial)' : 'Target <= 1.50' }}
+                    </div>
                 </div>
 
                 <!-- IP (Index Performansi) -->
@@ -127,7 +135,9 @@
                         <svg class="w-3.5 h-3.5 text-slate-400 cursor-help" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                     </div>
                     <div class="mt-2 text-2xl font-bold text-blue-600 dark:text-blue-400">{{ $ip > 0 ? $ip : '-' }}</div>
-                    <div class="mt-1 text-xs text-slate-400">Daya hidup: {{ $livability }}%</div>
+                    <div class="mt-1 text-xs {{ $flock->status === 'active' && $totalHarvestSold > 0 ? 'text-amber-600 dark:text-amber-400 font-semibold' : 'text-slate-400' }}">
+                        {{ $flock->status === 'active' && $totalHarvestSold > 0 ? 'Sementara | Hidup: ' . $livability . '%' : 'Daya hidup: ' . $livability . '%' }}
+                    </div>
                 </div>
 
                 <!-- Total Kematian & Afkir -->
@@ -153,7 +163,13 @@
                         <div>
                             <span class="bg-blue-500/20 text-blue-300 border border-blue-500/30 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">Proyeksi Finansial (Real-time)</span>
                             <h3 class="text-xl font-bold mt-2">Estimasi Laba/Rugi Berjalan</h3>
-                            <p class="text-xs text-indigo-200 mt-1">Berdasarkan {{ number_format($livePopulation) }} ekor hidup & bobot rata-rata terakhir</p>
+                            <p class="text-xs text-indigo-200 mt-1">
+                                @if($totalHarvestSold > 0)
+                                    Realisasi {{ number_format($totalHarvestSold) }} ekor terjual + estimasi {{ number_format($remainingPopulation) }} ekor sisa di kandang
+                                @else
+                                    Berdasarkan {{ number_format($remainingPopulation) }} ekor hidup &amp; bobot rata-rata terakhir
+                                @endif
+                            </p>
                         </div>
                     </div>
 
@@ -204,46 +220,57 @@
                     </div>
                 </div>
 
-                <!-- FEATURE 5: Closed Flock Financial Summary Card (Owner Only) -->
+                <!-- FEATURE 5: Accumulated Flock Harvest Financial Summary Card (Owner Only) -->
                 @can('manage-enterprise')
-                @if($latestHarvest)
+                @if($harvests->isNotEmpty())
                 <div class="bg-gradient-to-r from-slate-900 to-indigo-950 text-white p-6 rounded-2xl shadow-md border border-indigo-900">
                     <div class="flex justify-between items-start mb-4">
                         <div>
-                            <span class="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">Financial Summary (Kandang Selesai)</span>
-                            <h3 class="text-xl font-bold mt-2">Laba Bersih Panen</h3>
+                            @if($flock->status === 'closed')
+                                <span class="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">Financial Summary (Kandang Selesai)</span>
+                                <h3 class="text-xl font-bold mt-2">Akumulasi Laba Bersih Panen</h3>
+                            @else
+                                <span class="bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">Akumulasi Panen Parsial ({{ $harvests->count() }} Nota)</span>
+                                <h3 class="text-xl font-bold mt-2">Rekap Panen Sementara</h3>
+                            @endif
                         </div>
                         <div class="text-right">
-                            <div class="text-xs text-slate-400">Tanggal Panen</div>
+                            <div class="text-xs text-slate-400">Panen Terakhir</div>
                             <div class="text-sm font-semibold text-slate-200">{{ \Carbon\Carbon::parse($latestHarvest->harvest_date)->format('d M Y') }}</div>
                         </div>
                     </div>
 
                     <div class="grid grid-cols-1 md:grid-cols-4 gap-6 pt-2 border-t border-slate-800">
                         <div>
-                            <div class="text-xs text-slate-400 uppercase font-semibold">Pendapatan Kotor (Gross)</div>
-                            <div class="text-xl font-extrabold text-emerald-400 mt-1">Rp {{ number_format($latestHarvest->gross_revenue, 0, ',', '.') }}</div>
-                            <div class="text-xs text-slate-400 mt-0.5">@ Rp {{ number_format($latestHarvest->chicken_price_per_kg, 0, ',', '.') }}/kg</div>
+                            <div class="text-xs text-slate-400 uppercase font-semibold">Total Pendapatan Kotor</div>
+                            <div class="text-xl font-extrabold text-emerald-400 mt-1">Rp {{ number_format($totalHarvestGrossRevenue, 0, ',', '.') }}</div>
+                            <div class="text-xs text-slate-400 mt-0.5">
+                                @if($totalHarvestWeight > 0)
+                                    Rata-rata Rp {{ number_format($totalHarvestGrossRevenue / $totalHarvestWeight, 0, ',', '.') }}/kg
+                                @else
+                                    {{ $harvests->count() }} nota panen
+                                @endif
+                            </div>
                         </div>
 
                         <div>
-                            <div class="text-xs text-slate-400 uppercase font-semibold">Biaya Total Pakan</div>
-                            <div class="text-xl font-extrabold text-rose-400 mt-1">Rp {{ number_format($latestHarvest->total_feed_cost, 0, ',', '.') }}</div>
-                            <div class="text-xs text-slate-400 mt-0.5">@ Rp {{ number_format($latestHarvest->feed_price_per_kg, 0, ',', '.') }}/kg</div>
+                            <div class="text-xs text-slate-400 uppercase font-semibold">Total Biaya Pakan Teralokasi</div>
+                            <div class="text-xl font-extrabold text-rose-400 mt-1">Rp {{ number_format($totalHarvestFeedCost, 0, ',', '.') }}</div>
+                            <div class="text-xs text-slate-400 mt-0.5">Dari {{ $harvests->count() }} nota panen</div>
                         </div>
 
                         <div>
-                            <div class="text-xs text-slate-400 uppercase font-semibold">Laba Bersih (Net Profit)</div>
-                            <div class="text-2xl font-black {{ $latestHarvest->net_profit >= 0 ? 'text-green-400' : 'text-red-400' }} mt-1">
-                                Rp {{ number_format($latestHarvest->net_profit, 0, ',', '.') }}
+                            <div class="text-xs text-slate-400 uppercase font-semibold">Total Laba Bersih Panen</div>
+                            <div class="text-2xl font-black {{ $totalHarvestNetProfit >= 0 ? 'text-green-400' : 'text-red-400' }} mt-1">
+                                Rp {{ number_format($totalHarvestNetProfit, 0, ',', '.') }}
                             </div>
                             <div class="text-xs text-slate-400 mt-0.5">Gross Revenue - Biaya Pakan - Modal DOC</div>
                         </div>
 
                         <div>
-                            <div class="text-xs text-slate-400 uppercase font-semibold">Pembeli</div>
-                            <div class="text-lg font-bold text-slate-100 mt-1">{{ $latestHarvest->buyer_name }}</div>
-                            <div class="text-xs text-slate-400 mt-0.5">{{ number_format($latestHarvest->total_chickens_sold) }} ekor ({{ number_format($latestHarvest->total_weight_kg, 2) }} kg)</div>
+                            <div class="text-xs text-slate-400 uppercase font-semibold">Total Penjualan</div>
+                            <div class="text-lg font-bold text-slate-100 mt-1">{{ number_format($totalHarvestSold) }} ekor</div>
+                            <div class="text-xs text-slate-400 mt-0.5">{{ number_format($totalHarvestWeight, 2) }} kg &middot; {{ $harvestBuyerCount }} broker</div>
                         </div>
                     </div>
                 </div>
@@ -552,23 +579,21 @@
                 <!-- Harvest Data Table Section -->
                 <div class="bg-white dark:bg-slate-800 overflow-hidden shadow-md sm:rounded-xl border border-slate-200/80 dark:border-slate-700 transition-colors">
                     <div class="p-6 text-slate-900 dark:text-slate-100">
-                        <div class="flex justify-between items-center mb-4">
+                        <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
                             <div>
-                                <h3 class="text-lg font-semibold text-slate-900 dark:text-slate-100">Data Panen &amp; Penutupan Kandang</h3>
-                                <p class="text-xs text-slate-500 dark:text-slate-400">Catatan hasil panen dan pendapatan</p>
+                                <h3 class="text-lg font-semibold text-slate-900 dark:text-slate-100">Data Panen &amp; Nota Timbangan</h3>
+                                <p class="text-xs text-slate-500 dark:text-slate-400">
+                                    Catatan setiap nota panen per broker (timbang per karung)
+                                    @if($flock->status === 'active')
+                                        &middot; <strong class="text-emerald-600 dark:text-emerald-400">Sisa belum dipanen: {{ number_format(max(0, $livePopulation - $totalHarvestSold)) }} ekor</strong>
+                                    @endif
+                                </p>
                             </div>
                             @if(Auth::user()->isOwner() && $flock->status === 'active')
-                            <form action="{{ route('harvests.auto', $flock) }}" method="POST" class="inline"
-                                  data-confirm-title="Panen Kandang Sekarang?"
-                                  data-confirm-message="Apakah Anda yakin ingin memanen kandang ini sekarang? Data laba-rugi akan dikalkulasi secara otomatis berdasarkan proyeksi harian terakhir."
-                                  data-confirm-button="Ya, Proses Panen"
-                                  data-confirm-tone="emerald">
-                                @csrf
-                                <button type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-emerald-500 to-green-600 text-white rounded-lg text-xs font-bold hover:from-emerald-600 hover:to-green-700 shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z"></path></svg>
-                                    Panen Otomatis (1-Klik)
-                                </button>
-                            </form>
+                            <a href="{{ route('harvests.create', $flock) }}" class="inline-flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-emerald-500 to-green-600 text-white rounded-lg text-xs font-bold hover:from-emerald-600 hover:to-green-700 shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                                + Catat Panen / Nota
+                            </a>
                             @endif
                         </div>
 
@@ -581,26 +606,39 @@
                             <table class="w-full text-left border-collapse">
                                 <thead>
                                     <tr class="border-b dark:border-slate-700 bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold uppercase tracking-wider">
+                                        <th class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-600 py-3 px-4">No. Nota</th>
                                         <th class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-600 py-3 px-4">Tanggal Panen</th>
                                         <th class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-600 py-3 px-4">Ayam Terjual</th>
                                         <th class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-600 py-3 px-4">Total Berat</th>
-                                        <th class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-600 py-3 px-4">Nama Pembeli</th>
+                                        <th class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-600 py-3 px-4">Nama Broker</th>
                                         @can('manage-enterprise')
                                         <th class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-600 py-3 px-4">Pendapatan Kotor</th>
                                         <th class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-600 py-3 px-4 text-right">Laba Bersih</th>
+                                        <th class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-600 py-3 px-4 text-center">Nota</th>
                                         @endcan
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-gray-100 dark:divide-slate-700 text-sm">
                                     @foreach($harvests as $harvest)
                                     <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/40">
-                                        <td class="py-3 px-4 font-medium text-slate-900 dark:text-slate-100">{{ \Carbon\Carbon::parse($harvest->harvest_date)->format('d M Y') }}</td>
-                                        <td class="py-3 px-4 text-gray-700 dark:text-slate-300 font-semibold">{{ number_format($harvest->total_chickens_sold) }} ekor</td>
-                                        <td class="py-3 px-4 text-gray-700 dark:text-slate-300 font-semibold">{{ number_format($harvest->total_weight_kg, 2) }} kg</td>
+                                        <td class="py-3 px-4 font-semibold text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                                            {{ $harvest->receipt_number ?? ('#' . $harvest->id) }}
+                                            @if($harvest->weighings->isNotEmpty())
+                                                <div class="text-[10px] font-normal text-slate-400">{{ $harvest->weighings->count() }} karung</div>
+                                            @endif
+                                        </td>
+                                        <td class="py-3 px-4 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">{{ \Carbon\Carbon::parse($harvest->harvest_date)->format('d M Y') }}</td>
+                                        <td class="py-3 px-4 text-gray-700 dark:text-slate-300 font-semibold whitespace-nowrap">{{ number_format($harvest->total_chickens_sold) }} ekor</td>
+                                        <td class="py-3 px-4 text-gray-700 dark:text-slate-300 font-semibold whitespace-nowrap">{{ number_format($harvest->total_weight_kg, 2) }} kg</td>
                                         <td class="py-3 px-4 text-slate-600 dark:text-slate-300">{{ $harvest->buyer_name }}</td>
                                         @can('manage-enterprise')
-                                        <td class="py-3 px-4 font-medium text-indigo-600 dark:text-indigo-400">Rp {{ number_format($harvest->gross_revenue, 0, ',', '.') }}</td>
-                                        <td class="py-3 px-4 text-right font-extrabold text-emerald-600 dark:text-emerald-400">Rp {{ number_format($harvest->net_profit, 0, ',', '.') }}</td>
+                                        <td class="py-3 px-4 font-medium text-indigo-600 dark:text-indigo-400 whitespace-nowrap">Rp {{ number_format($harvest->gross_revenue, 0, ',', '.') }}</td>
+                                        <td class="py-3 px-4 text-right font-extrabold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">Rp {{ number_format($harvest->net_profit, 0, ',', '.') }}</td>
+                                        <td class="py-3 px-4 text-center whitespace-nowrap">
+                                            <a href="{{ route('harvests.receipt', [$flock, $harvest]) }}" class="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 transition">
+                                                Lihat Nota
+                                            </a>
+                                        </td>
                                         @endcan
                                     </tr>
                                     @endforeach

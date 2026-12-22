@@ -95,9 +95,10 @@ Route::middleware('auth')->group(function () {
         Route::get('/flocks/{flock}/export-pdf', [HarvestController::class, 'exportPdf'])->name('flocks.export-pdf');
         Route::get('/flocks/{flock}/report/rhpp', [ReportController::class, 'rhppPreview'])->name('reports.rhpp');
 
-        // Modul Panen Otomatis & Finansial (Owner Only)
+        // Modul Panen, Nota Timbang per Karung & Finansial (Owner Only)
         Route::get('/flocks/{flock}/harvests/create', [HarvestController::class, 'create'])->name('harvests.create');
         Route::post('/flocks/{flock}/harvests', [HarvestController::class, 'store'])->name('harvests.store');
+        Route::get('/flocks/{flock}/harvests/{harvest}/receipt', [HarvestController::class, 'receipt'])->name('harvests.receipt');
         Route::post('/flocks/{flock}/harvests/auto', [HarvestController::class, 'autoStore'])->name('harvests.auto');
 
         // Modul Penggajian Pekerja (Payroll)
