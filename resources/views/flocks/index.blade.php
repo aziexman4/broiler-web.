@@ -77,7 +77,7 @@
                     </div>
                     <div>
                         <h3 class="text-sm font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">Pengaturan Harga Acuan (Live Market, DOC &amp; Pakan)</h3>
-                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Acuan otomatis Target BEP harian, proyeksi P&amp;L berjalan, dan Panen Otomatis 1-Klik.</p>
+                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Acuan otomatis Target BEP harian, proyeksi P&amp;L berjalan, dan nilai default form Nota Panen.</p>
                     </div>
                 </div>
 

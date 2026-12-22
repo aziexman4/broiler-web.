@@ -109,6 +109,7 @@
                         <thead class="text-xs uppercase bg-slate-50 dark:bg-slate-700 text-slate-500 dark:text-slate-200 border-b border-slate-200 dark:border-slate-700">
                             <tr>
                                 <th scope="col" class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-700 px-6 py-3.5">Tanggal Panen</th>
+                                <th scope="col" class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-700 px-6 py-3.5">No. Nota &amp; Broker</th>
                                 <th scope="col" class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-700 px-6 py-3.5">Nama Kandang</th>
                                 <th scope="col" class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-700 px-6 py-3.5">Harga Ayam / Kg</th>
                                 <th scope="col" class="sticky top-0 bg-slate-100 dark:bg-slate-700 z-10 border-b border-slate-200 dark:border-slate-700 px-6 py-3.5">Harga Pakan / Kg</th>
@@ -119,8 +120,18 @@
                         <tbody class="divide-y divide-slate-200/70 dark:divide-slate-700/70">
                             @forelse ($harvests as $harvest)
                                 <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-700/50 transition-colors">
-                                    <td class="px-6 py-4 font-medium text-slate-900 dark:text-white">
+                                    <td class="px-6 py-4 font-medium text-slate-900 dark:text-white whitespace-nowrap">
                                         {{ \Carbon\Carbon::parse($harvest->harvest_date)->format('d M Y') }}
+                                    </td>
+                                    <td class="px-6 py-4">
+                                        @if($harvest->flock)
+                                            <a href="{{ route('harvests.receipt', [$harvest->flock_id, $harvest->id]) }}" class="font-semibold text-xs text-emerald-600 dark:text-emerald-400 hover:underline">
+                                                {{ $harvest->receipt_number ?? ('#' . $harvest->id) }}
+                                            </a>
+                                        @else
+                                            <span class="font-semibold text-xs">{{ $harvest->receipt_number ?? ('#' . $harvest->id) }}</span>
+                                        @endif
+                                        <div class="text-xs text-slate-500 dark:text-slate-400">{{ $harvest->buyer_name }} ({{ number_format($harvest->total_chickens_sold) }} ekor)</div>
                                     </td>
                                     <td class="px-6 py-4">
                                         <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-800">
@@ -142,7 +153,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="6" class="px-6 py-10 text-center text-slate-400 dark:text-slate-500">
+                                    <td colspan="7" class="px-6 py-10 text-center text-slate-400 dark:text-slate-500">
                                         <svg class="mx-auto h-12 w-12 text-slate-300 dark:text-slate-600 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                                         </svg>

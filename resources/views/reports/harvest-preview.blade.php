@@ -75,7 +75,7 @@
         </tr>
         <tr>
             <th>Populasi Ayam Dipanen</th>
-            <td class="font-bold">{{ number_format($harvest ? $harvest->total_chickens_sold : $livePopulation, 0, ',', '.') }} Ekor</td>
+            <td class="font-bold">{{ number_format($totalHarvestSold ?? ($harvest ? $harvest->total_chickens_sold : $livePopulation), 0, ',', '.') }} Ekor</td>
         </tr>
         <tr>
             <th>Total Konsumsi Pakan</th>
@@ -83,7 +83,7 @@
         </tr>
         <tr>
             <th>Total Tonase Panen</th>
-            <td class="font-bold">{{ number_format($harvest ? $harvest->total_weight_kg : 0, 2, ',', '.') }} Kg</td>
+            <td class="font-bold">{{ number_format($totalHarvestWeight ?? ($harvest ? $harvest->total_weight_kg : 0), 2, ',', '.') }} Kg</td>
         </tr>
         <tr>
             <th>Rata-rata Bobot Panen</th>
@@ -106,7 +106,13 @@
             <td colspan="2" class="font-bold text-emerald" style="text-transform:uppercase">A. PENDAPATAN (REVENUE)</td>
         </tr>
         <tr>
-            <td style="width:70%">Pendapatan Kotor Penjualan Ayam ({{ number_format($harvest ? $harvest->total_weight_kg : 0, 2, ',', '.') }} Kg × Rp {{ number_format($harvest ? $harvest->chicken_price_per_kg : 0, 0, ',', '.') }})</td>
+            <td style="width:70%">
+                @php
+                    $displayTotalWeight = $totalHarvestWeight ?? ($harvest ? $harvest->total_weight_kg : 0);
+                    $avgSellPrice = $displayTotalWeight > 0 ? $grossRevenue / $displayTotalWeight : ($harvest ? $harvest->chicken_price_per_kg : 0);
+                @endphp
+                Pendapatan Kotor Penjualan Ayam ({{ number_format($displayTotalWeight, 2, ',', '.') }} Kg × rata-rata Rp {{ number_format($avgSellPrice, 0, ',', '.') }} · {{ $flock->harvests->count() }} Nota)
+            </td>
             <td class="text-right font-bold text-emerald">Rp {{ number_format($grossRevenue, 0, ',', '.') }}</td>
         </tr>
 

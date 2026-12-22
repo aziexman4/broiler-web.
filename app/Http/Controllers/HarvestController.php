@@ -524,7 +524,8 @@ class HarvestController extends Controller
     }
 
     /**
-     * Close an active flock cycle manually after partial broker harvests are complete.
+     * Close an active flock cycle manually after partial broker harvests are complete,
+     * reconciling any remaining unallocated feed and DOC costs onto the latest harvest.
      */
     public function closeFlock(Flock $flock)
     {
@@ -535,15 +536,42 @@ class HarvestController extends Controller
                 ->with('error', 'Siklus belum dapat ditutup karena belum ada nota panen.');
         }
 
-        $latestDate = $flock->harvests()->max('harvest_date') ?? now()->format('Y-m-d');
+        DB::transaction(function () use ($flock) {
+            $harvests = $flock->harvests()->orderBy('harvest_date')->orderBy('id')->get();
+            $latestHarvest = $harvests->last();
+            $otherHarvests = $harvests->slice(0, -1);
 
-        $flock->update([
-            'status' => 'closed',
-            'closed_at' => $latestDate,
-        ]);
+            $totalFeedConsumed = (float) $flock->dailyRecords()
+                ->sum(DB::raw('feed_pre_starter_kg + feed_starter_kg + feed_finisher_kg'));
+            $feedPrice = (float) ($latestHarvest->feed_price_per_kg > 0
+                ? $latestHarvest->feed_price_per_kg
+                : (SystemSetting::where('key', 'feed_price')->value('value') ?? 9000));
+            $cumulativeFeedCost = $totalFeedConsumed * $feedPrice;
+            $priorFeedCost = (float) $otherHarvests->sum('total_feed_cost');
+            $finalFeedCost = max(0.0, $cumulativeFeedCost - $priorFeedCost);
+
+            $docPrice = (float) (SystemSetting::where('key', 'doc_price')->value('value') ?? 8000);
+            $fullDocCost = $flock->initial_population * $docPrice;
+            $priorChickensSold = (int) $otherHarvests->sum('total_chickens_sold');
+            $priorDocAllocated = $flock->initial_population > 0
+                ? round($fullDocCost * min(1, $priorChickensSold / $flock->initial_population), 2)
+                : 0.0;
+            $finalDocCost = max(0.0, $fullDocCost - $priorDocAllocated);
+
+            $latestGrossRevenue = (float) $latestHarvest->gross_revenue;
+            $latestHarvest->update([
+                'total_feed_cost' => round($finalFeedCost, 2),
+                'net_profit' => round($latestGrossRevenue - $finalFeedCost - $finalDocCost, 2),
+            ]);
+
+            $flock->update([
+                'status' => 'closed',
+                'closed_at' => $latestHarvest->harvest_date ?? now()->format('Y-m-d'),
+            ]);
+        });
 
         return redirect()->route('flocks.show', $flock)
-            ->with('success', "Siklus {$flock->name} berhasil ditutup buku.");
+            ->with('success', "Siklus {$flock->name} berhasil ditutup buku & sisa biaya pakan/DOC telah direkonsiliasi.");
     }
 
     /**
@@ -595,6 +623,7 @@ class HarvestController extends Controller
         $totalCulling = $metrics['total_culling'];
         $totalFeed = $metrics['total_feed_kg'];
         $livePopulation = $metrics['live_population'];
+        $totalHarvestSold = $metrics['total_harvest_sold'];
         $totalHarvestWeight = $metrics['total_harvest_weight_kg'];
         $fcr = $metrics['fcr'];
         $avgWeight = $metrics['avg_weight_kg'];
@@ -624,6 +653,8 @@ class HarvestController extends Controller
             'coop',
             'harvest',
             'livePopulation',
+            'totalHarvestSold',
+            'totalHarvestWeight',
             'totalMortality',
             'totalCulling',
             'totalFeed',
