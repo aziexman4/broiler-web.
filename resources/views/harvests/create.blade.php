@@ -40,6 +40,8 @@
                     mode: '{{ old('total_weight_kg') && !old('weighings') ? 'manual' : 'sack' }}',
                     paymentStatus: '{{ old('payment_status', 'paid') }}',
                     paidAmount: {{ (float) old('paid_amount', 0) }},
+                    tarePerSack: 0.2,
+                    tareOverride: {{ old('tare_weight_kg') !== null && old('tare_weight_kg') !== '' ? json_encode((float) old('tare_weight_kg')) : 'null' }},
                     quickPasteText: '',
                     showQuickPaste: false
                  })">
@@ -79,10 +81,10 @@
                     <form method="POST" action="{{ route('harvests.store', $flock) }}" class="space-y-6">
                         @csrf
 
-                        <!-- Identitas Nota & Broker -->
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <!-- Identitas Nota, Broker & Nopol -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                             <div>
-                                <x-input-label for="receipt_number" :value="__('No. Nota (Opsional / Otomatis)')" />
+                                <x-input-label for="receipt_number" :value="__('No. Nota (Otomatis)')" />
                                 <x-text-input id="receipt_number" class="block mt-1 w-full dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100" type="text" name="receipt_number" :value="old('receipt_number', $nextReceiptNumber)" placeholder="{{ $nextReceiptNumber }}" />
                                 <x-input-error :messages="$errors->get('receipt_number')" class="mt-1" />
                             </div>
@@ -95,7 +97,7 @@
 
                             <div>
                                 <x-input-label for="buyer_name" :value="__('Nama Broker / Pembeli')" />
-                                <x-text-input id="buyer_name" list="broker-suggestions" class="block mt-1 w-full dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100" type="text" name="buyer_name" :value="old('buyer_name')" required autofocus placeholder="Contoh: H. Ahmad / PT Poultry" />
+                                <x-text-input id="buyer_name" list="broker-suggestions" class="block mt-1 w-full dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100" type="text" name="buyer_name" :value="old('buyer_name')" required autofocus placeholder="Contoh: M. Yunto" />
                                 @if($recentBuyers->isNotEmpty())
                                     <datalist id="broker-suggestions">
                                         @foreach($recentBuyers as $buyer)
@@ -104,6 +106,12 @@
                                     </datalist>
                                 @endif
                                 <x-input-error :messages="$errors->get('buyer_name')" class="mt-1" />
+                            </div>
+
+                            <div>
+                                <x-input-label for="vehicle_number" :value="__('No. Mobil / Nopol')" />
+                                <x-text-input id="vehicle_number" class="block mt-1 w-full dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100 uppercase" type="text" name="vehicle_number" :value="old('vehicle_number')" placeholder="Contoh: KH 8486 HL" />
+                                <x-input-error :messages="$errors->get('vehicle_number')" class="mt-1" />
                             </div>
                         </div>
 
@@ -254,6 +262,26 @@
                                 </div>
                             </div>
 
+                            <!-- Potongan Tara Karung (TK) -->
+                            <div class="px-4 py-3 bg-indigo-50/50 dark:bg-indigo-950/30 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3 text-xs">
+                                <div class="text-slate-700 dark:text-slate-300">
+                                    <strong>Potongan Tara Karung (TK)</strong>:
+                                    <span x-show="mode === 'sack'">otomatis <strong x-text="rows.length + ' karung × 0.2 kg'"></strong> (bisa diubah manual bila perlu).</span>
+                                    <span x-show="mode === 'manual'" style="display:none">opsional, kosongkan atau isi 0 jika berat di atas sudah bersih (Netto).</span>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <label for="tare_weight_kg" class="font-semibold text-slate-600 dark:text-slate-300">Tara (Kg):</label>
+                                    <input id="tare_weight_kg" type="number" step="0.01" min="0" name="tare_weight_kg"
+                                        :value="tareWeight.toFixed(2)"
+                                        @input="tareOverride = $event.target.value === '' ? null : parseFloat($event.target.value)"
+                                        class="w-24 rounded-lg border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 text-xs py-1 px-2 text-right font-semibold">
+                                    <button type="button" x-show="tareOverride !== null" @click="tareOverride = null"
+                                        class="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">
+                                        Reset Auto
+                                    </button>
+                                </div>
+                            </div>
+
                             <!-- Ringkasan Live (Sticky) -->
                             <div class="sticky bottom-0 z-20 grid grid-cols-2 sm:grid-cols-5 gap-3 px-4 py-3.5 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-700 shadow-[0_-4px_12px_rgba(0,0,0,0.06)]">
                                 <div>
@@ -263,8 +291,9 @@
                                     <div class="text-[10px] text-slate-400" x-show="mode === 'sack'" x-text="rows.length + ' karung'"></div>
                                 </div>
                                 <div>
-                                    <div class="text-[11px] uppercase font-semibold text-slate-500 dark:text-slate-400">Total Berat</div>
+                                    <div class="text-[11px] uppercase font-semibold text-slate-500 dark:text-slate-400">Berat Netto</div>
                                     <div class="text-base font-extrabold text-indigo-600 dark:text-indigo-400" x-text="totalWeight.toFixed(2) + ' kg'"></div>
+                                    <div class="text-[10px] text-slate-400" x-show="mode === 'sack'" x-text="grossWeight.toFixed(2) + ' - ' + tareWeight.toFixed(2)"></div>
                                 </div>
                                 <div>
                                     <div class="text-[11px] uppercase font-semibold text-slate-500 dark:text-slate-400">Rata-rata</div>
@@ -378,6 +407,8 @@
                 mode: config.mode || 'sack',
                 paymentStatus: config.paymentStatus || 'paid',
                 paidAmount: config.paidAmount || 0,
+                tarePerSack: config.tarePerSack || 0.2,
+                tareOverride: config.tareOverride ?? null,
                 quickPasteText: config.quickPasteText || '',
                 showQuickPaste: !!config.showQuickPaste,
 
@@ -387,11 +418,27 @@
                     }
                     return this.rows.reduce((sum, r) => sum + (parseInt(r.chicken_count, 10) || 0), 0);
                 },
-                get totalWeight() {
+                get grossWeight() {
                     if (this.mode === 'manual') {
                         return parseFloat(this.manualWeight) || 0;
                     }
                     return this.rows.reduce((sum, r) => sum + (parseFloat(r.weight_kg) || 0), 0);
+                },
+                get tareWeight() {
+                    if (this.tareOverride !== null && !isNaN(this.tareOverride)) {
+                        return Math.max(0, parseFloat(this.tareOverride));
+                    }
+                    if (this.mode === 'manual') {
+                        return 0;
+                    }
+                    const filledSacks = this.rows.filter(r => (parseFloat(r.weight_kg) || 0) > 0).length;
+                    return Math.round((filledSacks || this.rows.length) * this.tarePerSack * 100) / 100;
+                },
+                get totalWeight() {
+                    if (this.mode === 'manual') {
+                        return this.grossWeight;
+                    }
+                    return Math.max(0, Math.round((this.grossWeight - this.tareWeight) * 100) / 100);
                 },
                 get avgWeight() {
                     return this.totalBirds > 0 ? this.totalWeight / this.totalBirds : 0;

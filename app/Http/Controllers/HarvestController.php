@@ -96,7 +96,10 @@ class HarvestController extends Controller
                 'harvest_date' => $params['harvest_date'],
                 'total_chickens_sold' => $params['total_chickens_sold'],
                 'total_weight_kg' => $params['total_weight_kg'],
+                'gross_weight_kg' => $params['gross_weight_kg'] ?? $params['total_weight_kg'],
+                'tare_weight_kg' => $params['tare_weight_kg'] ?? 0,
                 'buyer_name' => $params['buyer_name'],
+                'vehicle_number' => $params['vehicle_number'] ?? null,
                 'notes' => $params['notes'] ?? null,
                 'chicken_price_per_kg' => $params['chicken_price_per_kg'],
                 'feed_price_per_kg' => $params['feed_price_per_kg'],
@@ -267,6 +270,8 @@ class HarvestController extends Controller
             'chicken_price_per_kg' => 'required|numeric|min:0',
             'feed_price_per_kg' => 'nullable|numeric|min:0',
             'buyer_name' => 'required|string|max:255',
+            'vehicle_number' => 'nullable|string|max:50',
+            'tare_weight_kg' => 'nullable|numeric|min:0|max:5000',
             'notes' => 'nullable|string|max:1000',
             'payment_status' => 'nullable|in:paid,partial,unpaid',
             'paid_amount' => 'nullable|numeric|min:0',
@@ -278,7 +283,11 @@ class HarvestController extends Controller
 
         if (!empty($weighingsInput)) {
             $totalChickensSold = (int) collect($validated['weighings'])->sum('chicken_count');
-            $totalWeightKg = round((float) collect($validated['weighings'])->sum('weight_kg'), 2);
+            $grossWeightKg = round((float) collect($validated['weighings'])->sum('weight_kg'), 2);
+            $tareWeightKg = isset($validated['tare_weight_kg']) && $validated['tare_weight_kg'] !== null
+                ? round((float) $validated['tare_weight_kg'], 2)
+                : round(count($validated['weighings']) * 0.2, 2);
+            $totalWeightKg = round(max(0.01, $grossWeightKg - $tareWeightKg), 2);
 
             if ($availableChickens > 0 && $totalChickensSold > $availableChickens) {
                 return back()
@@ -291,7 +300,9 @@ class HarvestController extends Controller
             $totalChickensSold = isset($validated['chickens_sold']) && $validated['chickens_sold'] !== null
                 ? (int) $validated['chickens_sold']
                 : $availableChickens;
-            $totalWeightKg = (float) $validated['total_weight_kg'];
+            $tareWeightKg = round((float) ($validated['tare_weight_kg'] ?? 0), 2);
+            $totalWeightKg = round((float) $validated['total_weight_kg'], 2);
+            $grossWeightKg = round($totalWeightKg + $tareWeightKg, 2);
         }
 
         $shouldCloseFlock = !$request->has('close_flock') || $request->boolean('close_flock');
@@ -304,7 +315,10 @@ class HarvestController extends Controller
             'harvest_date' => $validated['harvest_date'],
             'total_chickens_sold' => $totalChickensSold,
             'total_weight_kg' => $totalWeightKg,
+            'gross_weight_kg' => $grossWeightKg,
+            'tare_weight_kg' => $tareWeightKg,
             'buyer_name' => $validated['buyer_name'],
+            'vehicle_number' => $validated['vehicle_number'] ?? null,
             'notes' => $validated['notes'] ?? null,
             'chicken_price_per_kg' => (float) $validated['chicken_price_per_kg'],
             'feed_price_per_kg' => $resolvedFeedPrice,
@@ -414,6 +428,8 @@ class HarvestController extends Controller
             'chicken_price_per_kg' => 'required|numeric|min:0',
             'feed_price_per_kg' => 'nullable|numeric|min:0',
             'buyer_name' => 'required|string|max:255',
+            'vehicle_number' => 'nullable|string|max:50',
+            'tare_weight_kg' => 'nullable|numeric|min:0|max:5000',
             'notes' => 'nullable|string|max:1000',
             'payment_status' => 'nullable|in:paid,partial,unpaid',
             'paid_amount' => 'nullable|numeric|min:0',
@@ -425,7 +441,11 @@ class HarvestController extends Controller
 
         if (!empty($weighingsInput)) {
             $totalChickensSold = (int) collect($validated['weighings'])->sum('chicken_count');
-            $totalWeightKg = round((float) collect($validated['weighings'])->sum('weight_kg'), 2);
+            $grossWeightKg = round((float) collect($validated['weighings'])->sum('weight_kg'), 2);
+            $tareWeightKg = isset($validated['tare_weight_kg']) && $validated['tare_weight_kg'] !== null
+                ? round((float) $validated['tare_weight_kg'], 2)
+                : round(count($validated['weighings']) * 0.2, 2);
+            $totalWeightKg = round(max(0.01, $grossWeightKg - $tareWeightKg), 2);
 
             if ($availableChickens > 0 && $totalChickensSold > $availableChickens) {
                 return back()
@@ -438,7 +458,9 @@ class HarvestController extends Controller
             $totalChickensSold = isset($validated['chickens_sold']) && $validated['chickens_sold'] !== null
                 ? (int) $validated['chickens_sold']
                 : (int) $harvest->total_chickens_sold;
-            $totalWeightKg = (float) $validated['total_weight_kg'];
+            $tareWeightKg = round((float) ($validated['tare_weight_kg'] ?? $harvest->tare_weight_kg ?? 0), 2);
+            $totalWeightKg = round((float) $validated['total_weight_kg'], 2);
+            $grossWeightKg = round($totalWeightKg + $tareWeightKg, 2);
         }
 
         $shouldCloseFlock = $request->boolean('close_flock');
@@ -446,7 +468,7 @@ class HarvestController extends Controller
             ? (float) $validated['feed_price_per_kg']
             : FlockMetricsService::getWeightedAverageFeedPrice($validated['harvest_date']);
 
-        DB::transaction(function () use ($flock, $harvest, $validated, $totalChickensSold, $totalWeightKg, $shouldCloseFlock, $resolvedFeedPrice) {
+        DB::transaction(function () use ($flock, $harvest, $validated, $totalChickensSold, $totalWeightKg, $grossWeightKg, $tareWeightKg, $shouldCloseFlock, $resolvedFeedPrice) {
             $linkedCashFlow = $this->findLinkedCashFlow($flock, $harvest);
 
             $totalFeedConsumed = (float) $flock->dailyRecords()
@@ -483,7 +505,10 @@ class HarvestController extends Controller
                 'harvest_date' => $validated['harvest_date'],
                 'total_chickens_sold' => $totalChickensSold,
                 'total_weight_kg' => $totalWeightKg,
+                'gross_weight_kg' => $grossWeightKg,
+                'tare_weight_kg' => $tareWeightKg,
                 'buyer_name' => $validated['buyer_name'],
+                'vehicle_number' => $validated['vehicle_number'] ?? null,
                 'notes' => $validated['notes'] ?? null,
                 'chicken_price_per_kg' => (float) $validated['chicken_price_per_kg'],
                 'feed_price_per_kg' => $resolvedFeedPrice,
