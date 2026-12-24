@@ -713,14 +713,16 @@ class BroilerSystemTest extends TestCase
         $this->assertDatabaseHas('system_settings', ['key' => 'doc_price', 'value' => '8500']);
         $this->assertDatabaseHas('system_settings', ['key' => 'feed_price', 'value' => '9200']);
 
-        // Owner records harvest -> closes flock + creates CashFlow IN automatically
-        $this->actingAs($owner)->post(route('harvests.store', $flock), [
+        // Owner records harvest -> closes flock + creates CashFlow IN automatically + redirects to Nota Timbang
+        $harvestResp = $this->actingAs($owner)->post(route('harvests.store', $flock), [
             'harvest_date' => '2026-11-05',
             'total_weight_kg' => 2000,
             'chicken_price_per_kg' => 24000,
             'feed_price_per_kg' => 9200,
             'buyer_name' => 'PT Mitra Broiler',
-        ])->assertRedirect(route('flocks.show', $flock));
+        ]);
+        $createdHarvest = $flock->harvests()->latest('id')->firstOrFail();
+        $harvestResp->assertRedirect(route('harvests.receipt', [$flock, $createdHarvest]));
 
         $flock->refresh();
         $this->assertSame('closed', $flock->status);
@@ -1329,7 +1331,7 @@ class BroilerSystemTest extends TestCase
         ]);
 
         // Thinning: sell 300 of 980 live birds, keep active (close_flock = 0)
-        $this->actingAs($owner)->post(route('harvests.store', $flock), [
+        $thinningResp = $this->actingAs($owner)->post(route('harvests.store', $flock), [
             'harvest_date' => '2026-10-29',
             'chickens_sold' => 300,
             'total_weight_kg' => 540,
@@ -1337,12 +1339,14 @@ class BroilerSystemTest extends TestCase
             'feed_price_per_kg' => 9000,
             'buyer_name' => 'Pembeli Penjarangan',
             'close_flock' => '0',
-        ])->assertRedirect(route('flocks.show', $flock));
+        ]);
+        $thinningHarvest = $flock->harvests()->latest('id')->firstOrFail();
+        $thinningResp->assertRedirect(route('harvests.receipt', [$flock, $thinningHarvest]));
 
         $this->assertSame('active', $flock->fresh()->status);
 
         // Final harvest: sell remaining 680 birds and close flock (close_flock = 1)
-        $this->actingAs($owner)->post(route('harvests.store', $flock), [
+        $finalResp = $this->actingAs($owner)->post(route('harvests.store', $flock), [
             'harvest_date' => '2026-11-04',
             'chickens_sold' => 680,
             'total_weight_kg' => 1428,
@@ -1350,7 +1354,9 @@ class BroilerSystemTest extends TestCase
             'feed_price_per_kg' => 9000,
             'buyer_name' => 'Pembeli Akhir',
             'close_flock' => '1',
-        ])->assertRedirect(route('flocks.show', $flock));
+        ]);
+        $finalHarvest = $flock->harvests()->latest('id')->firstOrFail();
+        $finalResp->assertRedirect(route('harvests.receipt', [$flock, $finalHarvest]));
 
         $this->assertSame('closed', $flock->fresh()->status);
         $this->assertSame(980, (int) $flock->harvests()->sum('total_chickens_sold'));
